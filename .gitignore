@@ -43,3 +43,10 @@ BenchmarkTool/.build/
 runs/
 datasets/
 *.pt
+
+# Secrets & Local Private Configurations
+Secrets.json
+**/Secrets.json
+*.secret.json
+Secrets.xcconfig
+

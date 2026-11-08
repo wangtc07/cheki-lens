@@ -7,16 +7,16 @@
 
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
-- **最後更新時間**：2026-11-05
-- **進行中的修正**：從 `main` 建立 `feat/community-model-opt` 分支，全數完成 Phase 8（Task 8.1 至 Task 8.6：端側隱私去識別化、四角微調回傳佇列、社群半價 Pro 狀態機與鎖定、設定與隱私預覽 UI、模式 C GitHub Actions 全自動排程訓練與 OTA 模型熱更新管線、以及第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎）。
+- **最後更新時間**：2026-11-08
+- **進行中的修正**：從 `main` 建立 `feat/community-model-opt` 分支，全數完成 Phase 8（Task 8.1 至 Task 8.6：端側隱私去識別化、四角微調回傳佇列、社群半價 Pro 狀態機與鎖定、設定與隱私預覽 UI、模式 C GitHub Actions 全自動排程訓練與 OTA 模型熱更新管線、第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎、以及生產環境遠端遙測傳輸端點配置）。
 - **當前所屬階段**：Phase 8 — 社群模型優化與隱私共享計畫 (Community Model Optimization & Privacy Telemetry)（全數完成）
 - **當前分支**：`feat/community-model-opt`
-- **當前進行中任務**：完成 **Task 8.6（實作第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附：`VisionManager.snapQuadToFullResEdges`、YOLO11-Pose 4 關鍵點解碼與全管線整合）**：
-  1. 在 `VisionManager+Refinement.swift` 實作 `VisionManager.snapQuadToFullResEdges`，於滿血原圖解析度下沿四邊法向量進行 15 站點 1D Sobel 階躍搜尋、3 點拋物線亞像素內插、內側白邊平台微收緊（`inwardPlateauTightenPx = 1.5` 消除模糊過渡帶縫隙）、RANSAC 抗跨邊塗鴉離群值過濾與全最小平方法（PCA）四線交點求解。
-  2. 整合至 `VisionManager+AntiGlare.swift`（`detectQuadFastForCamera` 放大回原圖後的終端精修）、`VisionManager+Fallback.swift`（解析 YOLO11-Pose 4 關鍵點並執行原圖邊緣吸附）與 `VisionManager+Refinement.swift`（`refineQuadrilateral` 自適應對比度精修）。
-  3. 新增 `ChekiLensTests/FullResEdgeSnapperTests.swift` 驗證中亮度桌面消縫隙、跨邊麥克筆塗鴉 RANSAC 防護與白底安全回退。
-- **最新穩定 Git Commit**：365a967 (docs(mlops): 新增社群模型上傳、自動訓練與 OTA 熱更新完整流程圖)
-- **下一動執行指示**：Phase 8 全數完成，可合併回 `main` 或接續執行 **Task 7.5.2**（多語系字串補齊與 iPad / 多裝置佈局適配）。
+- **當前進行中任務**：完成 **社群模型優化遠端端點配置與背景同步上傳機制**：
+  1. 在 `ChekiAlignmentTelemetryService.swift` 配置 `URLSessionTelemetryTransport` 預設遠端端點與 `flushPendingQueueInBackground` 背景非阻塞排程。
+  2. 在 `SettingsView.swift` 串接「立即上傳」按鈕與進入設定時自動同步佇列機制。
+  3. 全量單元測試驗證通過（15/15 項測試通過）。
+- **最新穩定 Git Commit**：f3858bf (feat(vision): 完成 Task 8.6 第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎)
+- **下一動執行指示**：Phase 8 全數完成且傳輸端點已就緒，可合併回 `main` 或接續執行 **Task 7.5.2**（多語系字串補齊與 iPad / 多裝置佈局適配）。
 
 ---
 

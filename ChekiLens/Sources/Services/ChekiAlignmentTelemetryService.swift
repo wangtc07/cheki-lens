@@ -39,10 +39,30 @@ nonisolated protocol ChekiAlignmentTelemetryTransport: Sendable {
 }
 
 nonisolated struct URLSessionTelemetryTransport: ChekiAlignmentTelemetryTransport {
+    /// 預設遙測端點 URL（由 gitignore 之 Secrets.json、UserDefaults 或 Info.plist 注入，程式碼內零硬編碼）
+    static let defaultEndpointURL: URL? = {
+        if let customStr = UserDefaults.standard.string(forKey: "telemetryEndpointURL"),
+           let customURL = URL(string: customStr), !customStr.isEmpty {
+            return customURL
+        }
+        if let secretsURL = Bundle.main.url(forResource: "Secrets", withExtension: "json"),
+           let data = try? Data(contentsOf: secretsURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let endpointStr = json["telemetryEndpointURL"] as? String,
+           let endpointURL = URL(string: endpointStr), !endpointStr.isEmpty {
+            return endpointURL
+        }
+        if let plistStr = Bundle.main.infoDictionary?["ChekiTelemetryEndpointURL"] as? String,
+           let plistURL = URL(string: plistStr), !plistStr.isEmpty {
+            return plistURL
+        }
+        return nil
+    }()
+
     let endpointURL: URL?
     let session: URLSession
 
-    init(endpointURL: URL? = nil, session: URLSession = .shared) {
+    init(endpointURL: URL? = defaultEndpointURL, session: URLSession = .shared) {
         self.endpointURL = endpointURL
         self.session = session
     }
@@ -293,9 +313,18 @@ actor ChekiAlignmentTelemetryService {
 
         do {
             try persistSampleAtomically(payload: payload, jpegData: redactedSample.jpegData)
+            flushPendingQueueInBackground()
             return .enqueued(sampleID: sampleID)
         } catch {
             return .rejectedInvalidGeometry(.invalidImageDimensions(width: imageSize.width, height: imageSize.height))
+        }
+    }
+
+    /// 在背景線程非同步將待上傳佇列送至遠端（非阻塞）
+    nonisolated func flushPendingQueueInBackground(using transport: ChekiAlignmentTelemetryTransport = URLSessionTelemetryTransport()) {
+        Task.detached(priority: .background) { [weak self] in
+            guard let self else { return }
+            _ = await self.flushPendingQueue(using: transport)
         }
     }
 
@@ -318,7 +347,8 @@ actor ChekiAlignmentTelemetryService {
             }
     }
 
-    func flushPendingQueue(using transport: ChekiAlignmentTelemetryTransport) async -> TelemetryFlushSummary {
+    @discardableResult
+    func flushPendingQueue(using transport: ChekiAlignmentTelemetryTransport = URLSessionTelemetryTransport()) async -> TelemetryFlushSummary {
         let fm = FileManager.default
         let items = pendingPayloads()
         var uploaded = 0
