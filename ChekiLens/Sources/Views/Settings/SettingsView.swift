@@ -197,6 +197,7 @@ struct SettingsView: View {
     @AppStorage(CommunityContributionStore.contributorProLockedStorageKey) private var isContributorProLocked: Bool = false
     @State private var showingPrivacyPreviewSheet: Bool = false
     @State private var pendingTelemetryCount: Int = 0
+    @State private var isUploadingTelemetry: Bool = false
 
     private var appVersionString: String {
         let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -667,9 +668,32 @@ struct SettingsView: View {
                             iconColor: .blue
                         )
                         Spacer()
-                        Text("\(pendingTelemetryCount)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        if isUploadingTelemetry {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if pendingTelemetryCount > 0 {
+                            Button {
+                                Task {
+                                    isUploadingTelemetry = true
+                                    _ = await ChekiAlignmentTelemetryService.shared.flushPendingQueue()
+                                    pendingTelemetryCount = await ChekiAlignmentTelemetryService.shared.pendingPayloads().count
+                                    isUploadingTelemetry = false
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("\(pendingTelemetryCount)")
+                                        .font(.subheadline.monospacedDigit())
+                                    Text(L10n.tr("立即上傳", "今すぐ送信"))
+                                        .font(.caption.weight(.semibold))
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        } else {
+                            Text(L10n.tr("已全數同步", "すべて同期済み"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 } header: {
                     Text(L10n.tr("社群模型優化 · 半價 Pro", "モデル改善共有 · 半額 Pro"))
@@ -866,6 +890,10 @@ struct SettingsView: View {
                 await cloudKitSyncManager.refreshAccountStatus()
                 formattedCacheSize = await ChekiImageCacheManager.shared.formattedDiskUsage()
                 pendingTelemetryCount = await ChekiAlignmentTelemetryService.shared.pendingPayloads().count
+                if isCommunitySharingEnabled && pendingTelemetryCount > 0 {
+                    _ = await ChekiAlignmentTelemetryService.shared.flushPendingQueue()
+                    pendingTelemetryCount = await ChekiAlignmentTelemetryService.shared.pendingPayloads().count
+                }
             }
             .onChange(of: autoSyncToPhotos) { _, isEnabled in
                 guard isEnabled else { return }

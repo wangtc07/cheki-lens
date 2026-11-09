@@ -7,20 +7,20 @@
 
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
-- **最後更新時間**：2026-11-08
-- **進行中的修正**：已將 `feat/community-model-opt` 分支合併回 `main`，包含 Phase 8 全部功能（Task 8.1 至 8.6：端側隱私去識別化、四角微調回傳佇列、社群半價 Pro 狀態機與鎖定、設定與隱私預覽 UI、模式 C 全自動排程訓練與 OTA 模型熱更新管線、以及第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎），以及拍立得日期即時同步系統相簿修復。
+- **最後更新時間**：2026-11-09
+- **進行中的修正**：已將 `feat/community-model-opt`（含 `0b6a968` 社群遙測私有端點配置隔離與背景上傳機制）合併回 `main`，包含 Phase 8 全部功能（Task 8.1 至 8.6）與拍立得日期即時同步系統相簿修復。
 - **當前所屬階段**：Phase 7 — 多裝置 iCloud 同步與最近刪除相冊 (Multi-Device iCloud Sync) / Phase 8 — 社群模型優化（已完成並合併）
 - **當前分支**：`main`
-- **當前進行中任務**：完成 **Phase 8 與拍立得日期相簿同步修復合併回 main**：
+- **當前進行中任務**：完成 **Phase 8、遙測私有配置隔離與日期相簿同步修復合併回 main**：
   1. 端側隱私去識別化與幾何檢驗引擎 (`ChekiPrivacyMaskService.swift`)
-  2. 四角微調回傳與本機佇列服務 (`ChekiAlignmentTelemetryService.swift`) 與 OTA 熱更新載入介面
+  2. 四角微調回傳與本機佇列服務 (`ChekiAlignmentTelemetryService.swift`)（改採 gitignore 私有 `Secrets.json` 管理遠端端點，並於 `SettingsView.swift` 串接自動與手動上傳）與 OTA 熱更新載入介面
   3. 社群貢獻半價 Pro 授權狀態機 (`CommunityContributionPolicy.swift`) 與 StoreKitManager 擴充
   4. 設定面板、隱私遮罩預覽與雙裁切儲存自動掛載
   5. 模式 C GitHub Actions 全自動排程訓練與 OTA 發布管線
   6. 第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎 (`VisionManager.snapQuadToFullResEdges`)
   7. 拍立得修改日期即時更新系統相簿 (Photos.app) 與啟動自動修復 (`PhotoLibraryManager.swift`, `ChekiInfoView.swift`)
-- **最新穩定 Git Commit**：6753fe7 (docs: 更新 main 分支合併 Phase 8 與日期相簿同步修復之狀態記錄)
-- **下一動執行指示**：接續執行 **Task 7.5.2**（多語系字串補齊至 `Localizable.xcstrings`（繁體中文與日文）與 iPad / 多裝置佈局適配）。開工前先讀 `docs/UI_AGENT_GUIDELINES.md` 與 `docs/ICLOUD_SYNC_ROADMAP.md`。
+- **最新穩定 Git Commit**：0b6a968 (feat(telemetry): 配置社群模型優化傳輸端點與背景同步上傳機制（私有配置隔離）)
+- **下一動執行指示**：切回 `feat/multi-device-icloud-sync`（基於最新 `main`）修復 **Task 7.6.2（CloudKit 多裝置同步阻斷排查與實機聯調：`IdolGroup.members` / `IdolMember.chekiItems` Optional 關聯、背景推送權限與既有資料上雲）** 與接續 **Task 7.5.2**。開工前先讀 `docs/UI_AGENT_GUIDELINES.md` 與 `docs/ICLOUD_SYNC_ROADMAP.md`。
 
 ---
 
