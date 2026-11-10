@@ -178,7 +178,9 @@ struct OnboardingView: View {
                 )
                 .padding(.horizontal, 20)
             }
+            .frame(maxWidth: 520)
             .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
     }
@@ -282,7 +284,9 @@ struct OnboardingView: View {
                 )
                 .padding(.horizontal, 20)
             }
+            .frame(maxWidth: 520)
             .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
     }
@@ -462,7 +466,9 @@ struct OnboardingView: View {
                 )
                 .padding(.horizontal, 20)
             }
+            .frame(maxWidth: 520)
             .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
     }
@@ -537,6 +543,8 @@ struct OnboardingView: View {
             .controlSize(.large)
         }
         .padding(.horizontal, 24)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .padding(.bottom, 24)
         .background(Color(.systemGroupedBackground))

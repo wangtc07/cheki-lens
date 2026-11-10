@@ -262,6 +262,15 @@ struct ChekiPairingSlot: Identifiable, Equatable {
 
 // MARK: - BatchPairingView (Task 4.4: 批次配對工作台 — 格狀相簿檢視 + 撲克牌正反展開 + 多層多選成員歸檔設定)
 
+enum BatchPairingLayout {
+    static func workbenchColumnCount(isRegularWidth: Bool, isLandscape: Bool) -> Int {
+        if isRegularWidth {
+            return isLandscape ? 4 : 3
+        }
+        return isLandscape ? 3 : 2
+    }
+}
+
 /// 批次相簿匯入與正反面配對工作台
 /// - 採用與相簿一覽相同的 **格狀檢視 (`LazyVGrid`)**
 /// - 正反雙面配對項目採用 **撲克牌兩張扇形展開樣式 (`Playing-Card Fan`)**，直覺呈現正反疊合關係
@@ -270,11 +279,12 @@ struct BatchPairingView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \ChekiItem.capturedAt, order: .reverse) private var existingChekiItems: [ChekiItem]
     @Query(sort: \IdolGroup.sortOrder, order: .forward) private var idolGroups: [IdolGroup]
     @Query(sort: \IdolMember.sortOrder, order: .forward) private var idolMembers: [IdolMember]
     @AppStorage("hasSeenBatchPairingCoachMark") private var hasSeenCoachMark: Bool = false
-    @AppStorage("autoSyncToPhotosLibrary") private var autoSyncToPhotos: Bool = false
+    @AppStorage("autoSyncToPhotosLibrary") private var autoSyncToPhotos: Bool = true
     @AppStorage("defaultBorderInsetPercentage") private var defaultBorderInsetPercentage: Double = 0.0
 
     let initialPickerItems: [PhotosPickerItem]
@@ -417,13 +427,16 @@ struct BatchPairingView: View {
     /// 上方多層多選成員選擇器目前選中的成員摘要字串
     private var selectedTargetMembersDisplayString: String {
         if selectedTargetMembers.isEmpty {
-            return "未分類"
+            return L10n.tr("未分類", "未分類")
         } else if selectedTargetMembers.count == 1 {
             return selectedTargetMembers[0].stageName
         } else if selectedTargetMembers.count == 2 {
             return "\(selectedTargetMembers[0].stageName)、\(selectedTargetMembers[1].stageName)"
         } else {
-            return "\(selectedTargetMembers[0].stageName)、\(selectedTargetMembers[1].stageName) 等 \(selectedTargetMembers.count) 人"
+            return L10n.tr(
+                "\(selectedTargetMembers[0].stageName)、\(selectedTargetMembers[1].stageName) 等 \(selectedTargetMembers.count) 人",
+                "\(selectedTargetMembers[0].stageName)、\(selectedTargetMembers[1].stageName) ほか \(selectedTargetMembers.count) 名"
+            )
         }
     }
 
@@ -463,7 +476,7 @@ struct BatchPairingView: View {
             VStack(spacing: 0) {
                 // 頂部原生 Segmented Control 三段模式切換
                 VStack(spacing: 8) {
-                    Picker("配對模式", selection: $pairingMode) {
+                    Picker(L10n.tr("配對模式", "ペアリングモード"), selection: $pairingMode) {
                         ForEach(BatchPairingMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
@@ -690,7 +703,10 @@ struct BatchPairingView: View {
     private var slotGridWorkbenchView: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
-            let columnCount = isLandscape ? 3 : 2
+            let columnCount = BatchPairingLayout.workbenchColumnCount(
+                isRegularWidth: horizontalSizeClass == .regular,
+                isLandscape: isLandscape
+            )
             let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columnCount)
 
             ScrollView {
@@ -921,7 +937,7 @@ struct BatchPairingView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("移除\(member.stageName)")
+            .accessibilityLabel(L10n.tr("移除\(member.stageName)", "\(member.stageName)を削除"))
         }
         .pairingLiquidGlassCapsule()
     }
@@ -1099,7 +1115,7 @@ struct BatchPairingView: View {
                     )
                     .shadow(color: .black.opacity(0.18), radius: 6, x: 2, y: 3)
 
-                Text(slot.isDoubleFrontWarning ? "正面?" : "背面")
+                Text(slot.isDoubleFrontWarning ? L10n.tr("正面?", "表面?") : L10n.tr("背面", "裏面"))
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
@@ -1133,7 +1149,7 @@ struct BatchPairingView: View {
                     .shadow(color: .black.opacity(0.32), radius: 9, x: 4, y: 4)
 
                 HStack(spacing: 3) {
-                    Text("正面")
+                    Text(L10n.tr("正面", "表面"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white)
                     if frontPhoto.isDetectingBoundary || backPhoto.isDetectingBoundary {
@@ -1182,7 +1198,7 @@ struct BatchPairingView: View {
                                 HStack(spacing: 2) {
                                     Image(systemName: "rectangle.on.rectangle.slash")
                                         .font(.system(size: 9, weight: .bold))
-                                    Text("拆開")
+                                    Text(L10n.tr("拆開", "分割"))
                                         .font(.system(size: 10, weight: .semibold))
                                 }
                                 .foregroundStyle(slot.isDoubleFrontWarning ? .white : .primary)
@@ -1196,7 +1212,7 @@ struct BatchPairingView: View {
                                 )
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("解除正反面配對")
+                            .accessibilityLabel(L10n.tr("解除正反面配對", "表裏ペアを解除"))
 
                             // 右上角下方：相紙規格 ＋ 判斷日期（無日期則空白），點擊開啟修改面板
                             slotFormatAndDateBadgesButton(for: slot)
@@ -1261,7 +1277,7 @@ struct BatchPairingView: View {
                                 .shadow(color: .black.opacity(0.15), radius: 4, x: 0, y: 2)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("對調正反面順序")
+                            .accessibilityLabel(L10n.tr("對調正反面順序", "表裏を入れ替え"))
                         }
                     }
                     .padding(.bottom, 7)
@@ -2046,7 +2062,7 @@ struct BatchPairingView: View {
                 Text(L10n.tr("已選 #\(firstSlot.frontPhoto.sequenceNumber)，點選另一張外框配對", "#\(firstSlot.frontPhoto.sequenceNumber) を選択中 · 別の白枠をタップしてペアリング"))
                     .font(.caption)
                 Spacer()
-                Button("取消") {
+                Button(L10n.tr("取消", "キャンセル")) {
                     withAnimation(ChekiMotion.toggle) {
                         selectedFirstSlotID = nil
                     }
@@ -2837,12 +2853,12 @@ struct BatchPairingView: View {
             let staging = StagingChekiPhoto(
                 id: UUID(),
                 sequenceNumber: nextSequence,
-                title: "匯入相片 \(nextSequence)",
+                title: L10n.tr("匯入相片 \(nextSequence)", "写真 \(nextSequence)"),
                 assetIdentifier: item.itemIdentifier,
                 imageData: normalizedData,
                 uiImage: normalized,
                 detectedSide: .analyzing,
-                detectionNote: "Vision 背景偵測邊界中…",
+                detectionNote: L10n.tr("Vision 背景偵測邊界中…", "Vision 枠を検出中…"),
                 isDetectingBoundary: true,
                 hasCompletedBoundaryDetection: false
             )
@@ -2901,12 +2917,12 @@ struct BatchPairingView: View {
             let staging = StagingChekiPhoto(
                 id: photo.id,
                 sequenceNumber: sequence,
-                title: "拍攝相片 \(sequence)",
+                title: L10n.tr("拍攝相片 \(sequence)", "撮影写真 \(sequence)"),
                 assetIdentifier: nil,
                 imageData: photo.imageData,
                 uiImage: UIImage(),
                 detectedSide: .analyzing,
-                detectionNote: "Vision 背景偵測邊界中…",
+                detectionNote: L10n.tr("Vision 背景偵測邊界中…", "Vision 枠を検出中…"),
                 isDetectingBoundary: false,
                 isImageReady: false,
                 hasCompletedBoundaryDetection: false,
@@ -3396,23 +3412,23 @@ struct BatchPairingView: View {
 
         if let backRes = try? await BacksideDetector.detect(in: cgImage, imageSize: size),
            backRes.isBackside {
-            return (.likelyBack, "Vision 偵測到 instax 背面標記與手寫區")
+            return (.likelyBack, L10n.tr("Vision 偵測到 instax 背面標記與手寫區", "instax 裏面ロゴ・手書き領域を検出"))
         }
 
         let faceRequest = VNDetectFaceRectanglesRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         try? handler.perform([faceRequest])
         if let faces = faceRequest.results, !faces.isEmpty {
-            return (.likelyFront, "Vision 偵測到正面人物主體")
+            return (.likelyFront, L10n.tr("Vision 偵測到正面人物主體", "表面の人物を検出"))
         }
 
         let centerPt = CGPoint(x: size.width * 0.5, y: size.height * 0.45)
         let centerLum = FrameExtrapolator.sampleLuminance(in: cgImage, at: centerPt)
         if centerLum < 70 {
-            return (.likelyBack, "Vision 偵測為深色背面特徵")
+            return (.likelyBack, L10n.tr("Vision 偵測為深色背面特徵", "裏面の暗色領域を検出"))
         }
 
-        return (.likelyFront, "Vision 偵測為拍立得正面影像窗")
+        return (.likelyFront, L10n.tr("Vision 偵測為拍立得正面影像窗", "表面のチェキ画像枠を検出"))
     }
 
     // MARK: - 10. 執行批次歸檔儲存（直接重用背景已完成的邊界預裁切與 OCR 結果，不新增重複照片、直接修改原圖並保留原始圖片可復原）
@@ -3975,7 +3991,14 @@ private struct StagingPhotoQuadCropEditorView: View {
     @State private var isProcessingCrop: Bool = false
     @State private var statusBannerText: String? = nil
 
-    private let cornerNames = ["左上", "右上", "右下", "左下"]
+    private var cornerNames: [String] {
+        [
+            L10n.tr("左上", "左上"),
+            L10n.tr("右上", "右上"),
+            L10n.tr("右下", "右下"),
+            L10n.tr("左下", "左下")
+        ]
+    }
 
     init(
         photo: StagingChekiPhoto,
@@ -4313,7 +4336,7 @@ private struct StagingPhotoQuadCropEditorView: View {
                     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 }
         )
-        .accessibilityLabel("移動\(cornerNames[index])頂點")
+        .accessibilityLabel(L10n.tr("移動\(cornerNames[index])頂點", "\(cornerNames[index])の頂点を移動"))
     }
 
     private func vertexLoupeView(

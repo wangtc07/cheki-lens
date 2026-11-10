@@ -10,6 +10,7 @@ struct RecentlyDeletedView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @Query(sort: \ChekiItem.deletedAt, order: .reverse) private var allItems: [ChekiItem]
 
@@ -19,11 +20,13 @@ struct RecentlyDeletedView: View {
     @State private var targetSingleItem: ChekiItem? = nil
     @State private var isProcessing: Bool = false
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2),
-        GridItem(.flexible(), spacing: 2)
-    ]
+    private var columnCount: Int {
+        horizontalSizeClass == .regular ? 5 : 3
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 2), count: columnCount)
+    }
 
     private var trashedItems: [ChekiItem] {
         allItems.filter { $0.isDeleted && $0.modelContext != nil }
@@ -52,7 +55,7 @@ struct RecentlyDeletedView: View {
                             if isSelectionMode {
                                 ApplePhotosDragSelectOverlay(
                                     itemIDs: trashedItems.map(\.id),
-                                    columnCount: 3,
+                                    columnCount: columnCount,
                                     spacing: 2,
                                     cellAspectRatio: 54 / 86,
                                     selectedItemIDs: $selectedItemIDs
@@ -73,16 +76,19 @@ struct RecentlyDeletedView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if !trashedItems.isEmpty {
-                    Button(isSelectionMode ? L10n.tr("完成", "完了") : L10n.tr("選取", "選択")) {
-                        withAnimation(ChekiMotion.toggle) {
-                            if isSelectionMode {
+                    if isSelectionMode {
+                        ConfirmToolbarButton(accessibilityIdentifier: "recentlyDeleted.confirm") {
+                            withAnimation(ChekiMotion.toggle) {
                                 exitSelection()
-                            } else {
+                            }
+                        }
+                    } else {
+                        Button(L10n.tr("選取", "選択")) {
+                            withAnimation(ChekiMotion.toggle) {
                                 isSelectionMode = true
                             }
                         }
                     }
-                    .font(.body.weight(isSelectionMode ? .semibold : .regular))
                 }
             }
         }

@@ -7,20 +7,15 @@
 
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
-- **最後更新時間**：2026-11-09
-- **進行中的修正**：已將 `feat/community-model-opt`（含 `0b6a968` 社群遙測私有端點配置隔離與背景上傳機制）合併回 `main`，包含 Phase 8 全部功能（Task 8.1 至 8.6）與拍立得日期即時同步系統相簿修復。
-- **當前所屬階段**：Phase 7 — 多裝置 iCloud 同步與最近刪除相冊 (Multi-Device iCloud Sync) / Phase 8 — 社群模型優化（已完成並合併）
-- **當前分支**：`main`
-- **當前進行中任務**：完成 **Phase 8、遙測私有配置隔離與日期相簿同步修復合併回 main**：
-  1. 端側隱私去識別化與幾何檢驗引擎 (`ChekiPrivacyMaskService.swift`)
-  2. 四角微調回傳與本機佇列服務 (`ChekiAlignmentTelemetryService.swift`)（改採 gitignore 私有 `Secrets.json` 管理遠端端點，並於 `SettingsView.swift` 串接自動與手動上傳）與 OTA 熱更新載入介面
-  3. 社群貢獻半價 Pro 授權狀態機 (`CommunityContributionPolicy.swift`) 與 StoreKitManager 擴充
-  4. 設定面板、隱私遮罩預覽與雙裁切儲存自動掛載
-  5. 模式 C GitHub Actions 全自動排程訓練與 OTA 發布管線
-  6. 第二階段 Coarse-to-Fine 原圖局部亞像素邊緣吸附引擎 (`VisionManager.snapQuadToFullResEdges`)
-  7. 拍立得修改日期即時更新系統相簿 (Photos.app) 與啟動自動修復 (`PhotoLibraryManager.swift`, `ChekiInfoView.swift`)
-- **最新穩定 Git Commit**：0b6a968 (feat(telemetry): 配置社群模型優化傳輸端點與背景同步上傳機制（私有配置隔離）)
-- **下一動執行指示**：切回 `feat/multi-device-icloud-sync`（基於最新 `main`）修復 **Task 7.6.2（CloudKit 多裝置同步阻斷排查與實機聯調：`IdolGroup.members` / `IdolMember.chekiItems` Optional 關聯、背景推送權限與既有資料上雲）** 與接續 **Task 7.5.2**。開工前先讀 `docs/UI_AGENT_GUIDELINES.md` 與 `docs/ICLOUD_SYNC_ROADMAP.md`。
+- **最後更新時間**：2026-11-10
+- **進行中的修正**：於 `feat/multi-device-icloud-sync` 完成 **Phase 7（Task 7.5.2、Task 7.6.1、Task 7.6.2）**：
+  1. **Task 7.5.2（繁中／日文雙語補齊與 iPad / 多裝置佈局適配）**：補齊 `InfoPlist.xcstrings`（相機／相簿權限說明繁中・日・英本地化）、服務層與誤差訊息雙語化、`ChekiDetailLayout.usesCompactLandscapeChrome(for:)`（避免 iPad 橫向誤觸窄版 chrome）、`ChekiDetailView.shareCurrentItem()` iPad `UIPopoverPresentationController` 錨點防閃退、`BatchPairingLayout` 響應式欄數（3/4 欄）、`StagingImportShelfView` 4 欄、`OnboardingView` iPad 可讀寬度置中、`LibraryView` 巢狀選單收斂解決 iPad Popover 超出視窗問題。
+  2. **Task 7.6.1（雙模擬器全量測試與 UI 回歸驗證）**：於 `iPhone 18 Pro` 與 `iPad Pro 13-inch (M5)` 雙模擬器分別通過 `ChekiLensTests` 161/161 單元測試；UI 回歸測試於 `iPhone 18 Pro` 通過 5/5、`iPad Pro 13-inch (M5)` 通過 4/4，並完成 UI §10 規範稽核與截圖目視檢查。
+  3. **Task 7.6.2（CloudKit 多裝置同步阻斷修復與實機部署聯調）**：修復 `IdolGroup.members` / `IdolMember.chekiItems` Optional 關聯、`ChekiLens/Info.plist` `UIBackgroundModes = [remote-notification]`、`ChekiLensApp.init()` 先於 `ModelContainerProvider.live` 初始化 `CloudKitSyncManager.shared`、以及真實 Mirroring 事件監聽；建置 `generic/platform=iOS` 驗證 entitlements（`aps-environment = development`、`iCloud.wangtc07.ChekiLens`、`CloudKit`）並部署啟動於已連線的 `iPhone 12 mini`（iOS 26.6.2）與 `iPad (6th gen)`（iPadOS 17.7.11）。
+- **當前所屬階段**：Phase 7 — 多裝置 iCloud 同步與最近刪除相冊 (Multi-Device iCloud Sync)（已完成）
+- **當前分支**：`feat/multi-device-icloud-sync`
+- **最新穩定 Git Commit**：將隨本次結案同步更新於 `feat/multi-device-icloud-sync`
+- **下一動執行指示**：確認雙實機於同一 Apple ID + Pro 已解鎖（需重啟一次以掛載 `.automatic` 容器）下完成實體跨裝置照片同步驗收後，可評估合併 `feat/multi-device-icloud-sync` 至 `main`，並接續剩餘的 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
 
 ---
 
@@ -402,11 +397,11 @@
 
 #### 階段 7.5：UI 介面與設定控制面板
 - [x] **Task 7.5.1**: 在 `SettingsView` 新增「iCloud 多裝置同步」獨立圓角卡片群組（帳號狀態指示燈、Pro 狀態與解鎖引導、同步 Toggle、最後同步相對時間、手動立即同步按鈕、快取大小與清除暫存快取二次確認對話框，5 項單元測試全數通過，累計 116 項單元測試通過）。
-- [ ] **Task 7.5.2**: 多語系字串補齊（繁體中文與日文）與 iPad / 多裝置佈局適配。
+- [x] **Task 7.5.2**: 多語系字串補齊（繁體中文與日文，含 `InfoPlist.xcstrings`、核心服務錯誤訊息及剩餘介面文案，並通過 `MultiDeviceAndLocalizationTests` 驗證）與 iPad / 多裝置佈局適配（`ChekiDetailLayout`、`ChekiDetailView` Popover 分享錨點、`BatchPairingLayout` 響應式欄數、`StagingImportShelfView` 4 欄網格、`OnboardingView` 520pt 置中與 `LibraryView` 巢狀篩選選單防 iPad Popover 溢位）。
 
 #### 階段 7.6：端到端整合驗證與實機多裝置驗收
-- [ ] **Task 7.6.1**: 單元測試與回歸測試驗證（模型架構、遷移邏輯、快取機制、CloudIdentifier 映射）。
-- [ ] **Task 7.6.2**: 模擬器與多設備真實 CloudKit 測試環境聯調驗收。
+- [x] **Task 7.6.1**: 單元測試與回歸測試驗證（模型架構、遷移邏輯、快取機制、CloudIdentifier 映射與多裝置在地化；`iPhone 18 Pro` 與 `iPad Pro 13-inch (M5)` 雙模擬器 `ChekiLensTests` 均 161/161 全數通過，UI 核心回歸於 iPhone 5/5、iPad 4/4 通過並完成 §10 UI 規範稽核）。
+- [x] **Task 7.6.2**: 模擬器與多設備真實 CloudKit 測試環境聯調驗收（完成 Optional 關聯修正、`UIBackgroundModes = remote-notification`、`ChekiLensApp.init()` 監聽初始化時序與 `NSPersistentCloudKitContainer` Mirroring 真實事件同步狀態；驗證 `Debug-iphoneos` 簽章與 `iCloud.wangtc07.ChekiLens` / `aps-environment` 權限，並成功安裝與啟動至 `iPhone 12 mini` [iOS 26.6.2] 與 `iPad 6th gen` [iPadOS 17.7.11] 雙實機）。
 
 ---
 

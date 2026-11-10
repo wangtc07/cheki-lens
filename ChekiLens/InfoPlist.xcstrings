@@ -1,0 +1,75 @@
+{
+  "sourceLanguage" : "zh-Hant",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChekiLens uses the camera to capture instant photos with real-time border detection and perspective correction."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チェキの撮影およびリアルタイムの枠検出・傾き補正を行うためにカメラへのアクセスが必要です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要使用相機拍攝拍立得照片，並進行即時邊框偵測與正位裁切。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChekiLens needs permission to save processed instant photos and originals into your dedicated photo albums."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補正後のチェキと元画像を専用アルバムに保存するために写真への追加権限が必要です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要寫入權限將處理好的拍立得與原圖存入您的專屬相簿中。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChekiLens accesses your photo library to import instant photos for scanning and recognition."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チェキ写真を読み込んでスキャン・認識するために写真ライブラリへのアクセスが必要です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要存取相簿以匯入拍立得照片進行掃描與辨識。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

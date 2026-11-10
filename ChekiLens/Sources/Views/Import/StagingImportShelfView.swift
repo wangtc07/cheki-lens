@@ -415,7 +415,7 @@ struct StagingAlbumPhotoProcessor {
             imageData: payload.imageData,
             uiImage: payload.uiImage,
             detectedSide: .likelyFront,
-            detectionNote: "原圖直接匯入",
+            detectionNote: L10n.tr("原圖直接匯入", "元画像のまま取り込み"),
             croppedImageData: nil,
             croppedUIImage: nil,
             normalizedCornersJSON: nil,
@@ -507,7 +507,7 @@ struct StagingAlbumPhotoProcessor {
                     imageData: payload.imageData,
                     uiImage: payload.uiImage,
                     detectedSide: .likelyFront,
-                    detectionNote: "Vision 自動裁切",
+                    detectionNote: L10n.tr("Vision 自動裁切", "Vision 自動トリミング"),
                     croppedImageData: croppedData,
                     croppedUIImage: croppedUI,
                     normalizedCornersJSON: cornersJSON,
@@ -721,6 +721,7 @@ struct StagingImportShelfView: View {
     var onFinishCommit: ((AlbumImportCommitResult) -> Void)? = nil
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("defaultBorderInsetPercentage") private var defaultBorderInsetPercentage: Double = 0.0
     @AppStorage("autoRecognizeOCRDateOnImport") private var autoRecognizeOCRDateOnImport: Bool = true
 
@@ -736,10 +737,10 @@ struct StagingImportShelfView: View {
     @State private var commitResultForAlert: AlbumImportCommitResult? = nil
     @State private var commitErrorMessage: String? = nil
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 14),
-        GridItem(.flexible(), spacing: 14)
-    ]
+    private var columns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 14), count: count)
+    }
 
     var body: some View {
         NavigationStack {

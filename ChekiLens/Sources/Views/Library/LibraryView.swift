@@ -161,7 +161,7 @@ struct LibraryView: View {
                    groupName.localizedCaseInsensitiveContains(normalized) { return true }
                 if member.tags.contains(where: { $0.localizedCaseInsensitiveContains(normalized) }) { return true }
             }
-        } else if "未分類".localizedCaseInsensitiveContains(normalized) {
+        } else if L10n.tr("未分類", "未分類").localizedCaseInsensitiveContains(normalized) {
             return true
         }
 
@@ -248,14 +248,14 @@ struct LibraryView: View {
                 }
             }
             .confirmationDialog(
-                "確定要刪除\(selectedItemIDs.count)張照片嗎？",
+                L10n.tr("確定要刪除\(selectedItemIDs.count)張照片嗎？", "\(selectedItemIDs.count)枚の写真を削除しますか？"),
                 isPresented: $showDeleteConfirm,
                 titleVisibility: .visible
             ) {
                 Button(L10n.tr("刪除 \(selectedItemIDs.count) 張", "\(selectedItemIDs.count)枚を削除"), role: .destructive) {
                     deleteSelectedItems()
                 }
-                Button("取消", role: .cancel) {}
+                Button(L10n.tr("取消", "キャンセル"), role: .cancel) {}
             } message: {
                 Text(
                     autoSyncToPhotos
@@ -350,12 +350,12 @@ struct LibraryView: View {
     private var topFloatingHeaderBar: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("全部")
+                Text(L10n.tr("全部", "すべて"))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.primary)
 
                 if !chekiItems.isEmpty {
-                    Text("\(displayedItems.count) 個項目")
+                    Text(L10n.tr("\(displayedItems.count) 個項目", "\(displayedItems.count) 件"))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
@@ -404,7 +404,7 @@ struct LibraryView: View {
                         selectedItemIDs = Set(displayedItems.map(\.persistentModelID))
                     }
                 } label: {
-                    Text(selectedItemIDs.count == displayedItems.count ? "取消全選" : "全選")
+                    Text(selectedItemIDs.count == displayedItems.count ? L10n.tr("取消全選", "すべて解除") : L10n.tr("全選", "すべて選択"))
                         .font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: true, vertical: false)
                         .darkSystemCapsuleChrome(height: 36)
@@ -420,7 +420,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .accessibilityLabel("開啟相機拍攝拍立得")
+                .accessibilityLabel(L10n.tr("開啟相機拍攝拍立得", "カメラでチェキを撮影"))
                 .accessibilityIdentifier(ChromeID.libraryCamera)
 
                 PhotosPicker(
@@ -436,7 +436,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .accessibilityLabel("匯入拍立得照片")
+                .accessibilityLabel(L10n.tr("匯入拍立得照片", "チェキ写真を読み込む"))
                 .accessibilityIdentifier(ChromeID.libraryImport)
                 .onChange(of: selectedPhotos) { _, newItems in
                     guard !newItems.isEmpty else { return }
@@ -446,7 +446,7 @@ struct LibraryView: View {
                 }
 
                 Menu {
-                    Section(L10n.tr("顯示密度", "表示列数")) {
+                    Menu {
                         ForEach(GridPinchZoom.columnCounts, id: \.self) { count in
                             Button {
                                 withAnimation(ChekiMotion.layoutCommit) {
@@ -454,14 +454,16 @@ struct LibraryView: View {
                                 }
                             } label: {
                                 Label(
-                                    "\(count) 欄顯示",
+                                    L10n.tr("\(count) 欄顯示", "\(count) 列表示"),
                                     systemImage: columnCount == count ? "checkmark" : "square.grid.3x3"
                                 )
                             }
                         }
+                    } label: {
+                        Label(L10n.tr("顯示密度", "表示列数"), systemImage: "square.grid.3x3")
                     }
 
-                    Section("排序與篩選") {
+                    Menu {
                         Button {
                             sortBasisRaw = ChekiDateSortBasis.judgedDate.rawValue
                         } label: {
@@ -478,57 +480,61 @@ struct LibraryView: View {
                                 systemImage: sortBasis == .originalCaptureDate ? "checkmark" : "camera"
                             )
                         }
+                        Divider()
                         Button {
                             sortAscending = false
                         } label: {
-                            Label("由新到舊", systemImage: !sortAscending ? "checkmark" : "arrow.down")
+                            Label(L10n.tr("由新到舊", "新しい順"), systemImage: !sortAscending ? "checkmark" : "arrow.down")
                         }
                         Button {
                             sortAscending = true
                         } label: {
-                            Label("由舊到新", systemImage: sortAscending ? "checkmark" : "arrow.up")
+                            Label(L10n.tr("由舊到新", "古い順"), systemImage: sortAscending ? "checkmark" : "arrow.up")
                         }
+                        Divider()
                         Button {
                             filterDualSideOnly.toggle()
                         } label: {
                             Label(
-                                "僅顯示正反雙面",
+                                L10n.tr("僅顯示正反雙面", "両面のみ表示"),
                                 systemImage: filterDualSideOnly ? "checkmark" : "rectangle.portrait.on.rectangle.portrait"
                             )
                         }
+                    } label: {
+                        Label(L10n.tr("排序與篩選", "並び替えと絞り込み"), systemImage: "arrow.up.arrow.down")
                     }
 
-                    Section("管理") {
-                        Button {
-                            showingSystemAlbumBatchImport = true
-                        } label: {
-                            Label(L10n.tr("匯入系統相冊", "システムアルバム読込"), systemImage: "folder.badge.plus")
-                        }
+                    Divider()
 
-                        Button {
-                            showingQuickCreateSheet = true
-                        } label: {
-                            Label(L10n.tr("團體 / 成員", "グループ / メンバー"), systemImage: "person.badge.plus")
-                        }
+                    Button {
+                        showingSystemAlbumBatchImport = true
+                    } label: {
+                        Label(L10n.tr("匯入系統相冊", "システムアルバム読込"), systemImage: "folder.badge.plus")
+                    }
 
-                        Button {
-                            showingRecentlyDeleted = true
-                        } label: {
-                            let trashedCount = chekiItems.filter { $0.isDeleted && $0.modelContext != nil }.count
-                            Label(
-                                trashedCount > 0
-                                    ? "\(L10n.tr("最近刪除", "最近削除した項目")) (\(trashedCount))"
-                                    : L10n.tr("最近刪除", "最近削除した項目"),
-                                systemImage: "trash"
-                            )
-                        }
-                        .accessibilityIdentifier("library.menu.recentlyDeleted")
+                    Button {
+                        showingQuickCreateSheet = true
+                    } label: {
+                        Label(L10n.tr("團體 / 成員", "グループ / メンバー"), systemImage: "person.badge.plus")
+                    }
 
-                        Button {
-                            showingSettingsSheet = true
-                        } label: {
-                            Label("設定", systemImage: "gearshape")
-                        }
+                    Button {
+                        showingRecentlyDeleted = true
+                    } label: {
+                        let trashedCount = chekiItems.filter { $0.isDeleted && $0.modelContext != nil }.count
+                        Label(
+                            trashedCount > 0
+                                ? "\(L10n.tr("最近刪除", "最近削除した項目")) (\(trashedCount))"
+                                : L10n.tr("最近刪除", "最近削除した項目"),
+                            systemImage: "trash"
+                        )
+                    }
+                    .accessibilityIdentifier("library.menu.recentlyDeleted")
+
+                    Divider()
+
+                    SettingsMenuButton {
+                        showingSettingsSheet = true
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
@@ -537,7 +543,7 @@ struct LibraryView: View {
                 }
                 .tint(.primary)
                 .fixedSize()
-                .accessibilityLabel("篩選與更多設定")
+                .accessibilityLabel(L10n.tr("篩選與更多設定", "絞り込みとその他"))
                 .accessibilityIdentifier(ChromeID.libraryFilter)
             }
 
@@ -556,7 +562,7 @@ struct LibraryView: View {
                             .font(.system(size: 14, weight: .bold))
                             .darkSystemCircleChrome(size: 36)
                     } else {
-                        Text("選取")
+                        Text(L10n.tr("選取", "選択"))
                             .font(.subheadline.weight(.semibold))
                             .fixedSize(horizontal: true, vertical: false)
                             .darkSystemCapsuleChrome(height: 36)
@@ -565,7 +571,7 @@ struct LibraryView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .layoutPriority(1)
-                .accessibilityLabel(isSelectionMode ? "完成選取" : "選取拍立得")
+                .accessibilityLabel(isSelectionMode ? L10n.tr("完成選取", "選択を完了") : L10n.tr("選取拍立得", "チェキを選択"))
                 .accessibilityIdentifier(ChromeID.librarySelect)
             }
         }
@@ -655,7 +661,7 @@ struct LibraryView: View {
 
     private var emptyStateView: some View {
         ContentUnavailableView {
-            Label("尚無拍立得典藏", systemImage: "photo.stack")
+            Label(L10n.tr("尚無拍立得典藏", "チェキがまだありません"), systemImage: "photo.stack")
         } description: {
             Text(L10n.tr("由右上角拍照或從相簿匯入", "右上から撮影またはアルバム読込"))
         } actions: {
@@ -701,7 +707,7 @@ struct LibraryView: View {
             VStack(spacing: 14) {
                 ProgressView()
                     .controlSize(.large)
-                Text("AI 邊框偵測與正位中…")
+                Text(L10n.tr("AI 邊框偵測與正位中…", "AI 枠検出・補正中…"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
             }
@@ -879,7 +885,7 @@ private enum AlbumLibraryDeletion {
         allMembers: [IdolMember],
         in context: ModelContext
     ) {
-        let members = groups.flatMap(\.members)
+        let members = groups.flatMap { $0.members ?? [] }
         deleteMembers(members, allItems: allItems, allMembers: allMembers, in: context)
         for group in groups where !group.isDeleted && group.modelContext != nil {
             context.delete(group)
@@ -1277,7 +1283,7 @@ struct AlbumsRootView: View {
             }
             .navigationDestination(for: UncategorizedAlbumRoute.self) { _ in
                 AlbumHeroDetailView(
-                    primaryTitle: "未分類",
+                    primaryTitle: L10n.tr("未分類", "未分類"),
                     secondaryTitle: nil,
                     items: uncategorizedItems,
                     defaultMember: nil
@@ -1383,7 +1389,7 @@ struct AlbumsRootView: View {
     private var albumsTopHeaderBar: some View {
         VStack(spacing: 10) {
             HStack(alignment: .center) {
-                Text("相冊")
+                Text(L10n.tr("相冊", "アルバム"))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.primary)
 
@@ -1395,7 +1401,7 @@ struct AlbumsRootView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
 
-            Picker("相冊檢視階層", selection: $hierarchyMode.animation(ChekiMotion.toggle)) {
+            Picker(L10n.tr("相冊檢視階層", "アルバム表示階層"), selection: $hierarchyMode.animation(ChekiMotion.toggle)) {
                 ForEach(AlbumHierarchyMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
                 }
@@ -1740,18 +1746,18 @@ struct AlbumsRootView: View {
 
     @ViewBuilder
     private func uncategorizedAlbumEntryView(isList: Bool) -> some View {
-        let covers = uncategorizedItems.compactMap(\.frontImageData)
+        let covers = uncategorizedItems.compactMap { $0.frontImageData ?? $0.thumbnailData }
         let card = Group {
             if isList {
                 ApplePhotoAlbumListRow(
-                    primaryTitle: "未分類",
+                    primaryTitle: L10n.tr("未分類", "未分類"),
                     secondaryTitle: nil,
                     coverImagesData: covers,
                     showsDragHandle: false
                 )
             } else {
                 ApplePhotoAlbumTile(
-                    primaryTitle: "未分類",
+                    primaryTitle: L10n.tr("未分類", "未分類"),
                     secondaryTitle: nil,
                     coverImagesData: covers
                 )
@@ -1760,7 +1766,7 @@ struct AlbumsRootView: View {
         card
             .albumCardContextMenu(
                 isEnabled: !isSelectingAlbums && !blockAlbumOpen,
-                accessibilityLabel: "未分類",
+                accessibilityLabel: L10n.tr("未分類", "未分類"),
                 onOpen: { albumPath.append(UncategorizedAlbumRoute()) },
                 onCamera: {
                     actionTargetMember = nil
@@ -1987,11 +1993,11 @@ struct AlbumsRootView: View {
             let memberItems = allItems
                 .filter { !$0.isDeleted && $0.modelContext != nil && $0.isAssigned(to: member) }
                 .sorted { $0.displayDate > $1.displayDate }
-            if let latest = memberItems.first?.frontImageData {
+            if let latest = memberItems.first.flatMap({ $0.frontImageData ?? $0.thumbnailData }) {
                 return [latest]
             }
         }
-        if let latest = member.latestCheki?.frontImageData {
+        if let latest = member.latestCheki.flatMap({ $0.frontImageData ?? $0.thumbnailData }) {
             return [latest]
         }
         return []
@@ -2892,7 +2898,7 @@ private struct GroupMembersAlbumView: View {
     private var displayedMembers: [IdolMember] {
         switch sortMethod {
         case .name:
-            return group.members.sorted {
+            return (group.members ?? []).sorted {
                 $0.stageName.localizedStandardCompare($1.stageName) == .orderedAscending
             }
         case .custom:
@@ -3541,7 +3547,7 @@ struct AlbumHeroDetailView: View {
                             selectedItemIDs = Set(displayedItems.map(\.persistentModelID))
                         }
                     } label: {
-                        Text(selectedItemIDs.count == displayedItems.count ? "取消全選" : "全選")
+                        Text(selectedItemIDs.count == displayedItems.count ? L10n.tr("取消全選", "すべて解除") : L10n.tr("全選", "すべて選択"))
                             .font(.subheadline.weight(.semibold))
                     }
                 } else {
@@ -3554,7 +3560,7 @@ struct AlbumHeroDetailView: View {
                     ) {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("相簿")
+                    .accessibilityLabel(L10n.tr("相簿", "アルバム"))
 
                     Menu {
                         Button {
@@ -3616,12 +3622,12 @@ struct AlbumHeroDetailView: View {
                             Button {
                                 sortAscending = false
                             } label: {
-                                Label("由新到舊", systemImage: !sortAscending ? "checkmark" : "arrow.down")
+                                Label(L10n.tr("由新到舊", "新しい順"), systemImage: !sortAscending ? "checkmark" : "arrow.down")
                             }
                             Button {
                                 sortAscending = true
                             } label: {
-                                Label("由舊到新", systemImage: sortAscending ? "checkmark" : "arrow.up")
+                                Label(L10n.tr("由舊到新", "古い順"), systemImage: sortAscending ? "checkmark" : "arrow.up")
                             }
                             Divider()
                             Button {
@@ -3638,12 +3644,12 @@ struct AlbumHeroDetailView: View {
                         Button {
                             showingSettingsSheet = true
                         } label: {
-                            Label("設定", systemImage: "gearshape")
+                            Label(L10n.tr("設定", "設定"), systemImage: "gearshape")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("更多")
+                    .accessibilityLabel(L10n.tr("更多", "その他"))
                 }
 
                 if !displayedItems.isEmpty {
@@ -3659,7 +3665,7 @@ struct AlbumHeroDetailView: View {
                         if isSelectionMode {
                             Image(systemName: "xmark")
                         } else {
-                            Text("選取")
+                            Text(L10n.tr("選取", "選択"))
                                 .font(.subheadline.weight(.semibold))
                         }
                     }
@@ -3706,7 +3712,7 @@ struct AlbumHeroDetailView: View {
                     await PhotoLibraryManager.shared.deleteItemsAsync(itemsToDelete, modelContext: modelContext)
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("取消", "キャンセル"), role: .cancel) {}
         } message: {
             Text(
                 autoSyncToPhotos
@@ -3794,7 +3800,7 @@ struct AlbumHeroDetailView: View {
             if isProcessing {
                 ZStack {
                     Color.black.opacity(0.35).ignoresSafeArea()
-                    ProgressView("AI 處理中…")
+                    ProgressView(L10n.tr("AI 處理中…", "AI 処理中…"))
                         .padding(24)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
@@ -4055,6 +4061,7 @@ private struct InAppAlbumPhotoPickerSheet: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \ChekiItem.capturedAt, order: .reverse) private var allChekiItems: [ChekiItem]
     @Query(sort: \IdolGroup.sortOrder, order: .forward) private var idolGroups: [IdolGroup]
     @Query(sort: \IdolMember.sortOrder, order: .forward) private var idolMembers: [IdolMember]
@@ -4088,16 +4095,15 @@ private struct InAppAlbumPhotoPickerSheet: View {
     @State private var selectedItemIDs: Set<UUID> = []
     @State private var browseAlbumScope: BrowseAlbumScope? = nil
 
-    private let photoGridColumns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4)
-    ]
+    private var photoGridColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 5 : 3
+        return Array(repeating: GridItem(.flexible(), spacing: 4), count: count)
+    }
 
-    private let albumGridColumns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    private var albumGridColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
     private var validChekiItems: [ChekiItem] {
         allChekiItems.filter { !$0.isDeleted && $0.modelContext != nil }
@@ -4105,7 +4111,7 @@ private struct InAppAlbumPhotoPickerSheet: View {
 
     private var groupedMembers: [(group: IdolGroup, members: [IdolMember])] {
         idolGroups.compactMap { group in
-            let members = group.members.sorted { $0.sortOrder < $1.sortOrder }
+            let members = (group.members ?? []).sorted { $0.sortOrder < $1.sortOrder }
             return members.isEmpty ? nil : (group, members)
         }
     }
@@ -4150,7 +4156,7 @@ private struct InAppAlbumPhotoPickerSheet: View {
             }
         case .group(let groupID):
             if let group = idolGroups.first(where: { $0.id == groupID }) {
-                let groupMemberIDs = Set(group.members.map(\.id))
+                let groupMemberIDs = Set((group.members ?? []).map(\.id))
                 baseItems = validChekiItems.filter { !Set($0.assignedMemberIDs).isDisjoint(with: groupMemberIDs) }
             } else {
                 baseItems = []
@@ -4432,7 +4438,7 @@ private struct InAppAlbumPhotoPickerSheet: View {
                                 ApplePhotoAlbumTile(
                                     primaryTitle: L10n.tr("未分類", "未分類"),
                                     secondaryTitle: "\(uncategorized.count)",
-                                    coverImagesData: Array(uncategorized.compactMap(\.frontImageData).prefix(1))
+                                    coverImagesData: Array(uncategorized.compactMap { $0.frontImageData ?? $0.thumbnailData }.prefix(1))
                                 )
                             }
                             .buttonStyle(.plain)
@@ -4581,6 +4587,7 @@ private struct AlbumSquareThumbnailCell: View {
 struct LibrarySearchView: View {
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \ChekiItem.capturedAt, order: .reverse) private var chekiItems: [ChekiItem]
     @Query(sort: \IdolMember.sortOrder, order: .forward) private var idolMembers: [IdolMember]
     @AppStorage("chekiDateSortBasis") private var sortBasisRaw: String = ChekiDateSortBasis.judgedDate.rawValue
@@ -4593,16 +4600,15 @@ struct LibrarySearchView: View {
     @State private var isShowingPhotosBacksidePicker: Bool = false
     private var chromeState = NavigationChromeState.shared
 
-    private let twoColumns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    private var memberColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
-    private let threeColumns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
-    ]
+    private var photoResultColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 5 : 3
+        return Array(repeating: GridItem(.flexible(), spacing: 10), count: count)
+    }
 
     private var validChekiItems: [ChekiItem] {
         chekiItems.filter { !$0.isDeleted && $0.modelContext != nil }
@@ -4669,7 +4675,7 @@ struct LibrarySearchView: View {
                                         .font(.headline)
                                         .padding(.horizontal, 16)
 
-                                    LazyVGrid(columns: twoColumns, spacing: 12) {
+                                    LazyVGrid(columns: memberColumns, spacing: 12) {
                                         ForEach(idolMembers) { member in
                                             NavigationLink(value: member) {
                                                 ApplePhotoAlbumTile(
@@ -4693,7 +4699,7 @@ struct LibrarySearchView: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 16)
 
-                            LazyVGrid(columns: threeColumns, spacing: 10) {
+                            LazyVGrid(columns: photoResultColumns, spacing: 10) {
                                 ForEach(filteredItems) { item in
                                     searchPhotoGridCell(for: item)
                                         .id(item.id)
@@ -4719,7 +4725,7 @@ struct LibrarySearchView: View {
                 }
             }
             .background(Color(.systemBackground))
-            .navigationTitle("搜尋")
+            .navigationTitle(L10n.tr("搜尋", "検索"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(chromeState.shouldHideMainTabBar ? .hidden : .visible, for: .tabBar)
             .searchable(
@@ -4733,7 +4739,7 @@ struct LibrarySearchView: View {
                         Button {
                             showingSettingsSheet = true
                         } label: {
-                            Label("設定", systemImage: "gearshape")
+                            Label(L10n.tr("設定", "設定"), systemImage: "gearshape")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -4831,9 +4837,9 @@ struct QuickCreateIdolSheet: View {
         NavigationStack {
             Form {
                 Section(L10n.tr("成員與團體", "メンバー・グループ")) {
-                    TextField("姓名", text: $stageName)
-                    TextField("團體", text: $groupName)
-                    TextField("標籤", text: $tagsText)
+                    TextField(L10n.tr("姓名", "名前"), text: $stageName)
+                    TextField(L10n.tr("團體", "グループ"), text: $groupName)
+                    TextField(L10n.tr("標籤", "タグ"), text: $tagsText)
                 }
 
                 if !groups.isEmpty {
@@ -4859,7 +4865,7 @@ struct QuickCreateIdolSheet: View {
                     CloseToolbarButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") {
+                    ConfirmToolbarButton {
                         saveMemberAndGroup()
                         dismiss()
                     }
@@ -4895,7 +4901,7 @@ struct QuickCreateIdolSheet: View {
             let newMember = IdolMember(
                 stageName: trimmedMember,
                 tags: parsedTags,
-                sortOrder: targetGroup?.members.count ?? 0,
+                sortOrder: targetGroup?.members?.count ?? 0,
                 group: targetGroup
             )
             modelContext.insert(newMember)
@@ -5000,7 +5006,7 @@ private struct ApplePhotosSelectionBottomBar: View {
             }
             .buttonStyle(.plain)
             .disabled(selectedCount == 0)
-            .accessibilityLabel("分享")
+            .accessibilityLabel(L10n.tr("分享", "共有"))
             .accessibilityIdentifier(ChromeID.librarySelectionShare)
 
             Spacer()
@@ -5026,7 +5032,7 @@ private struct ApplePhotosSelectionBottomBar: View {
             }
             .buttonStyle(.plain)
             .disabled(selectedCount == 0)
-            .accessibilityLabel("刪除")
+            .accessibilityLabel(L10n.tr("刪除", "削除"))
             .accessibilityIdentifier(ChromeID.librarySelectionDelete)
         }
         .padding(.horizontal, ChromeMetrics.edgeHorizontal)
@@ -5345,7 +5351,11 @@ private enum ChekiBatchSharePresenter {
             }
         }
 
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+        let windowScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        if let scene = windowScene,
            var topVC = scene.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene.windows.first?.rootViewController {
             while let presented = topVC.presentedViewController {
                 topVC = presented

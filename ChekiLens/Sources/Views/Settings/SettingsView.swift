@@ -383,14 +383,14 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.toggle.iCloudSync")
 
                     // 4. 同步狀態描述與最後同步時間
-                    HStack {
+                    HStack(alignment: .center, spacing: 12) {
                         SettingsRowLabel(
                             title: L10n.tr("同步狀態", "同期ステータス"),
                             subtitle: nil,
                             systemImage: "arrow.triangle.2.circlepath",
                             iconColor: .indigo
                         )
-                        Spacer()
+                        Spacer(minLength: 8)
                         if cloudKitSyncManager.syncState.isSyncing {
                             HStack(spacing: 6) {
                                 ProgressView()
@@ -400,9 +400,15 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                             }
                         } else {
+                            let isSyncError: Bool = {
+                                if case .failed = cloudKitSyncManager.syncState { return true }
+                                return false
+                            }()
                             Text(cloudKitSyncManager.syncStateDescription)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(isSyncError ? .orange : .secondary)
+                                .multilineTextAlignment(.trailing)
+                                .lineLimit(3)
                         }
                     }
 
@@ -516,7 +522,7 @@ struct SettingsView: View {
                         }
                     } label: {
                         SettingsRowLabel(
-                            title: "儲存模式",
+                            title: L10n.tr("儲存模式", "保存モード"),
                             subtitle: nil,
                             systemImage: "internaldrive.fill",
                             iconColor: .cyan
@@ -713,7 +719,7 @@ struct SettingsView: View {
                         }
                     } label: {
                         SettingsRowLabel(
-                            title: "語言",
+                            title: L10n.tr("語言", "言語"),
                             subtitle: nil,
                             systemImage: "globe",
                             iconColor: .teal
@@ -785,7 +791,7 @@ struct SettingsView: View {
 
                     HStack {
                         SettingsRowLabel(
-                            title: "版本",
+                            title: L10n.tr("版本", "バージョン"),
                             subtitle: nil,
                             systemImage: "info.circle.fill",
                             iconColor: .secondary
@@ -824,7 +830,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("設定")
+            .navigationTitle(L10n.tr("設定", "設定"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -833,7 +839,11 @@ struct SettingsView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showingProPurchaseSheet) {
+            .sheet(isPresented: $showingProPurchaseSheet, onDismiss: {
+                Task {
+                    await cloudKitSyncManager.refreshAccountStatus()
+                }
+            }) {
                 ProLifetimePaywallSheet(
                     isProUnlocked: $isProLifetimeUnlocked,
                     onRestorePurchases: {
@@ -860,7 +870,7 @@ struct SettingsView: View {
                     set: { if !$0 { alertMessage = nil } }
                 )
             ) {
-                Button("好", role: .cancel) {
+                Button(L10n.tr("好", "OK"), role: .cancel) {
                     alertMessage = nil
                 }
             } message: {
@@ -917,6 +927,11 @@ struct SettingsView: View {
                 guard autoSyncToPhotos else { return }
                 Task {
                     await syncAllItemsToPhotosLibrary(onlyAlbumAndDateIfAlreadySynced: true)
+                }
+            }
+            .onChange(of: isProLifetimeUnlocked) { _, _ in
+                Task {
+                    await cloudKitSyncManager.refreshAccountStatus()
                 }
             }
         }
@@ -1055,6 +1070,7 @@ struct SettingsView: View {
 
         let restored = await StoreKitManager.shared.restorePurchases()
         isProLifetimeUnlocked = StoreKitManager.shared.isProUnlocked
+        await cloudKitSyncManager.refreshAccountStatus()
 
         if restored || isProLifetimeUnlocked {
             UINotificationFeedbackGenerator().notificationOccurred(.success)

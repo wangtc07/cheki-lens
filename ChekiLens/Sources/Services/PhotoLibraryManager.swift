@@ -43,7 +43,11 @@ final class PhotoLibraryManager {
     func getOrCreateAlbum(albumName: String, inFolder folderName: String? = nil) async throws -> PHAssetCollection {
         // 確保有權限
         guard await requestAuthorization() else {
-            throw NSError(domain: "PhotoLibraryManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "無相簿權限"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("無相簿權限", "写真ライブラリのアクセス権限がありません")]
+            )
         }
         
         var targetFolder: PHCollectionList? = nil
@@ -95,7 +99,11 @@ final class PhotoLibraryManager {
         
         guard let placeholder = placeholder,
               let createdAlbum = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [placeholder.localIdentifier], options: nil).firstObject else {
-            throw NSError(domain: "PhotoLibraryManager", code: 2, userInfo: [NSLocalizedDescriptionKey: "建立相簿失敗"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("建立相簿失敗", "アルバムの作成に失敗しました")]
+            )
         }
         
         return createdAlbum
@@ -123,7 +131,11 @@ final class PhotoLibraryManager {
         
         guard let placeholder = placeholder,
               let createdFolder = PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [placeholder.localIdentifier], options: nil).firstObject else {
-            throw NSError(domain: "PhotoLibraryManager", code: 3, userInfo: [NSLocalizedDescriptionKey: "建立資料夾失敗"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("建立資料夾失敗", "フォルダの作成に失敗しました")]
+            )
         }
         
         return createdFolder
@@ -145,7 +157,11 @@ final class PhotoLibraryManager {
         to album: PHAssetCollection? = nil
     ) async throws -> String {
         guard await requestAuthorization() else {
-            throw NSError(domain: "PhotoLibraryManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "無相簿權限"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("無相簿權限", "写真ライブラリのアクセス権限がありません")]
+            )
         }
         
         let isPro = Self.isProLifetimeUnlocked
@@ -193,7 +209,11 @@ final class PhotoLibraryManager {
         // - Pro 版：直接將正位裁切／Mode B 去反光後的成品存入系統相簿（單次寫入、零彈窗、極速完成；原始未裁切底圖已保存在 SwiftData 供隨時復原）
         // - 免費版：依規則於原生相簿保留未裁切原圖（若無原圖則存 croppedJPEG）
         guard let croppedJPEG = image.jpegData(compressionQuality: 0.92) else {
-            throw NSError(domain: "PhotoLibraryManager", code: 4, userInfo: [NSLocalizedDescriptionKey: "影像編碼失敗"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 4,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("影像編碼失敗", "画像のエンコードに失敗しました")]
+            )
         }
         let dataToSave = isPro ? croppedJPEG : (originalImageData ?? croppedJPEG)
         var placeholderId: String?
@@ -221,7 +241,11 @@ final class PhotoLibraryManager {
         }
         
         guard let createdId = placeholderId else {
-            throw NSError(domain: "PhotoLibraryManager", code: 4, userInfo: [NSLocalizedDescriptionKey: "儲存照片失敗"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 4,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("儲存照片失敗", "写真の保存に失敗しました")]
+            )
         }
         
         Self.recordAssetSyncedTimestamp(for: createdId)
@@ -249,7 +273,11 @@ final class PhotoLibraryManager {
         adjustmentPayloadString: String? = nil
     ) async throws {
         guard let jpegData = croppedImage.jpegData(compressionQuality: 0.92) else {
-            throw NSError(domain: "PhotoLibraryManager", code: 5, userInfo: [NSLocalizedDescriptionKey: "無法編碼裁切後影像"])
+            throw NSError(
+                domain: "PhotoLibraryManager",
+                code: 5,
+                userInfo: [NSLocalizedDescriptionKey: L10n.tr("無法編碼裁切後影像", "トリミング後の画像をエンコードできません")]
+            )
         }
         
         let editingInput = try await requestContentEditingInput(for: asset)
@@ -870,7 +898,11 @@ final class PhotoLibraryManager {
                     continuation.resume(returning: input)
                 } else {
                     let err = (info[PHContentEditingInputErrorKey] as? Error)
-                        ?? NSError(domain: "PhotoLibraryManager", code: 6, userInfo: [NSLocalizedDescriptionKey: "無法取得原圖編輯輸入"])
+                        ?? NSError(
+                            domain: "PhotoLibraryManager",
+                            code: 6,
+                            userInfo: [NSLocalizedDescriptionKey: L10n.tr("無法取得原圖編輯輸入", "編集用の元画像データを取得できません")]
+                        )
                     continuation.resume(throwing: err)
                 }
             }

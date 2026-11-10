@@ -71,7 +71,7 @@ struct ChekiInfoView: View {
                             if isEditingDate {
                                 Divider().padding(.leading, 16)
                                 DatePicker(
-                                    "選擇拍攝日期",
+                                    L10n.tr("選擇拍攝日期", "撮影日を選択"),
                                     selection: dateSelectionBinding,
                                     displayedComponents: [.date]
                                 )
@@ -113,7 +113,7 @@ struct ChekiInfoView: View {
                             if isEditingTime {
                                 Divider().padding(.leading, 16)
                                 DatePicker(
-                                    "選擇拍攝時間",
+                                    L10n.tr("選擇拍攝時間", "撮影時刻を選択"),
                                     selection: timeSelectionBinding,
                                     displayedComponents: [.hourAndMinute]
                                 )
@@ -320,7 +320,7 @@ struct ChekiInfoView: View {
                 }
             }
         }
-        .navigationTitle("資訊")
+        .navigationTitle(L10n.tr("資訊", "情報"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             normalizeLegacyFieldsIfNeeded()

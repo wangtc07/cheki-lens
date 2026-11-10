@@ -886,7 +886,7 @@ struct CameraScannerView: View {
                     .liquidGlassCircle(size: ChromeMetrics.circle, fallbackStroke: .white)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("閃光燈：\(camera.flashSetting.label)")
+            .accessibilityLabel(L10n.tr("閃光燈：\(camera.flashSetting.label)", "フラッシュ：\(camera.flashSetting.label)"))
             .accessibilityIdentifier("chrome.camera.flash")
 
             Button {
@@ -909,7 +909,7 @@ struct CameraScannerView: View {
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("曝光補償")
+            .accessibilityLabel(L10n.tr("曝光補償", "露出補正"))
             .accessibilityIdentifier("chrome.camera.exposure")
 
             Spacer(minLength: 4)
@@ -926,7 +926,7 @@ struct CameraScannerView: View {
                     .liquidGlassCircle(size: ChromeMetrics.circle, fallbackStroke: .white)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("相機進階控制")
+            .accessibilityLabel(L10n.tr("相機進階控制", "カメラ詳細設定"))
             .accessibilityIdentifier("chrome.camera.advanced")
 
             Spacer(minLength: 4)
@@ -943,7 +943,7 @@ struct CameraScannerView: View {
                     .liquidGlassCircle(size: ChromeMetrics.circle, fallbackStroke: .white)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("九宮格輔助線")
+            .accessibilityLabel(L10n.tr("九宮格輔助線", "グリッド"))
             .accessibilityIdentifier("chrome.camera.grid")
 
             Button {
@@ -955,7 +955,7 @@ struct CameraScannerView: View {
                     .liquidGlassCircle(size: ChromeMetrics.circle, ink: .white, fallbackStroke: .white)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("關閉相機")
+            .accessibilityLabel(L10n.tr("關閉相機", "カメラを閉じる"))
             .accessibilityIdentifier("chrome.camera.close")
         }
         .padding(.horizontal, ChromeMetrics.edgeHorizontal)
@@ -1323,7 +1323,7 @@ struct CameraScannerView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("檢視最新拍攝的拍立得")
+                .accessibilityLabel(L10n.tr("檢視最新拍攝的拍立得", "最新のチェキを見る"))
 
                 Spacer()
 
@@ -1366,7 +1366,7 @@ struct CameraScannerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isProcessingCapture)
-                .accessibilityLabel("快門拍攝")
+                .accessibilityLabel(L10n.tr("快門拍攝", "シャッター"))
 
                 Spacer()
 
@@ -1407,7 +1407,7 @@ struct CameraScannerView: View {
                 }
                 .buttonStyle(.plain)
                 .environment(\.colorScheme, .dark)
-                .accessibilityLabel("切換正反雙面拍攝模式或重設")
+                .accessibilityLabel(L10n.tr("切換正反雙面拍攝模式或重設", "両面撮影モード切替またはリセット"))
             }
             .padding(.horizontal, 32)
             .padding(.bottom, 22)

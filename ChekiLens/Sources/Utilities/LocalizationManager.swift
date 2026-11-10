@@ -157,7 +157,7 @@ final class NavigationChromeState {
 /// - `system`：依照 iOS 系統首選語言自動匹配（若系統首選為日文則顯示日文，否則顯示繁體中文）
 /// - `traditionalChinese`：固定顯示繁體中文 (`zh-Hant`)
 /// - `japanese`：固定顯示日本語 (`ja`)
-enum AppLanguageMode: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum AppLanguageMode: String, CaseIterable, Identifiable, Sendable {
     case system = "system"
     case traditionalChinese = "zh-Hant"
     case japanese = "ja"
@@ -209,7 +209,7 @@ enum AppLanguageMode: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - L10n 雙語即時查詢工具
 
-enum L10n {
+nonisolated enum L10n {
     static let storageKey = "appLanguageMode"
 
     static var currentMode: AppLanguageMode {

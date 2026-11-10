@@ -24,6 +24,13 @@ struct ChekiDetailRoute: Hashable {
     }
 }
 
+enum ChekiDetailLayout {
+    /// 僅在橫向窄螢幕（如橫向 iPhone）啟用精簡橫向工具列；iPad 橫向高度充裕，維持標準間距與縮圖尺寸。
+    static func usesCompactLandscapeChrome(for size: CGSize) -> Bool {
+        size.width > size.height && size.height < 520
+    }
+}
+
 struct ChekiDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
@@ -227,7 +234,7 @@ struct ChekiDetailView: View {
             if let activeItem = currentItemOpt {
                 // 2. 主拍立得卡片檢視區（直接套用 .ignoresSafeArea() 於 GeometryReader，確保全顯示時 100% 填滿全畫面）
                 GeometryReader { fullScreenGeo in
-                    let isLandscape = fullScreenGeo.size.width > fullScreenGeo.size.height
+                    let isLandscape = ChekiDetailLayout.usesCompactLandscapeChrome(for: fullScreenGeo.size)
                     let viewportGlobalFrame = fullScreenGeo.frame(in: .global)
                     mainCardViewport(
                         fullScreenSize: fullScreenGeo.size,
@@ -239,7 +246,7 @@ struct ChekiDetailView: View {
 
                 // 3. 頂部與底部懸浮控制介面（常駐視圖樹並以 opacity/offset 漸進漸出動畫切換，根除視圖重建造成的單擊抖動）
                 GeometryReader { overlayGeo in
-                    let isLandscape = overlayGeo.size.width > overlayGeo.size.height
+                    let isLandscape = ChekiDetailLayout.usesCompactLandscapeChrome(for: overlayGeo.size)
                     VStack(spacing: 0) {
                         topOverlayNavigationBar(isLandscape: isLandscape)
                             .opacity(shouldHideOverlayChrome ? 0.0 : 1.0)
@@ -400,7 +407,7 @@ struct ChekiDetailView: View {
             Button(L10n.tr("刪除", "削除"), role: .destructive) {
                 deleteCurrentItem()
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("取消", "キャンセル"), role: .cancel) {}
         } message: {
             Text(
                 PhotoLibraryManager.shouldSyncDeleteFromSystemPhotoLibrary(for: currentItemOpt)
@@ -458,7 +465,7 @@ struct ChekiDetailView: View {
                 .detailLiquidGlassCapsule()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("資訊")
+            .accessibilityLabel(L10n.tr("資訊", "情報"))
 
             Spacer()
 
@@ -618,7 +625,7 @@ struct ChekiDetailView: View {
                     .foregroundStyle(.white)
                     .detailLiquidGlassCircle(size: ChromeMetrics.circle)
             }
-            .accessibilityLabel("更多")
+            .accessibilityLabel(L10n.tr("更多", "その他"))
             .accessibilityIdentifier(ChromeID.detailMore)
         }
         .padding(.horizontal, 16)
@@ -1007,7 +1014,9 @@ private struct ChekiDetailCardFaceRenderer<
 
     private var boundImageToken: String {
         let revision = ChekiImageDisplayRevision.shared.token(for: item.id)
-        return "\(item.id.uuidString)-\(side.rawValue)-\(revision)"
+        let boundCount = boundImageData?.count ?? -1
+        let thumbCount = item.thumbnailData?.count ?? -1
+        return "\(item.id.uuidString)-\(side.rawValue)-\(revision)-\(boundCount)-\(thumbCount)"
     }
 
     var body: some View {
@@ -1366,7 +1375,7 @@ private struct ChekiDetailCardFaceRenderer<
                         await resetWhiteBalanceForCurrentSide()
                     }
                 } label: {
-                    Text("重置")
+                    Text(L10n.tr("重置", "リセット"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 9)
@@ -1536,7 +1545,7 @@ private struct ChekiDetailCardFaceRenderer<
                     .detailLiquidGlassCircle(size: pillHeight)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("分享")
+            .accessibilityLabel(L10n.tr("分享", "共有"))
             .accessibilityIdentifier(ChromeID.detailShare)
 
             // 中央膠囊：2. 愛心 (Favorite) + 3. 資訊 (Info) + 4. 點選白邊白平衡 (Eyedropper WB) + 5. 調整邊界 (Adjust)
@@ -1553,7 +1562,7 @@ private struct ChekiDetailCardFaceRenderer<
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? "取消最愛" : "最愛")
+                .accessibilityLabel(isFavorite ? L10n.tr("取消最愛", "お気に入り解除") : L10n.tr("最愛", "お気に入り"))
 
                 // 3. ℹ️ 資訊與特典會備忘 (Info & Memo Sheet)
                 Button {
@@ -1576,7 +1585,7 @@ private struct ChekiDetailCardFaceRenderer<
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("資訊")
+                .accessibilityLabel(L10n.tr("資訊", "情報"))
 
                 // 4. 點選白色部分校正白平衡 (Auto White Balance Eyedropper)
                 Button {
@@ -1594,7 +1603,7 @@ private struct ChekiDetailCardFaceRenderer<
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("白平衡")
+                .accessibilityLabel(L10n.tr("白平衡", "ホワイトバランス"))
 
                 // 5. 調整邊界與比例 (Adjust Border Inset & Format)
                 Button {
@@ -1607,7 +1616,7 @@ private struct ChekiDetailCardFaceRenderer<
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("裁切")
+                .accessibilityLabel(L10n.tr("裁切", "トリミング"))
             }
             .padding(.horizontal, isLandscape ? 4 : 4)
             .frame(height: pillHeight)
@@ -1623,7 +1632,7 @@ private struct ChekiDetailCardFaceRenderer<
                     .detailLiquidGlassCircle(size: pillHeight)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("刪除")
+            .accessibilityLabel(L10n.tr("刪除", "削除"))
             .accessibilityIdentifier(ChromeID.detailDelete)
         }
     }
@@ -2173,7 +2182,7 @@ private struct ChekiDetailCardFaceRenderer<
             flipProgress = 1.0
         }
 
-        if UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary") {
+        if UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true {
             let target = currentItem
             Task {
                 await PhotoLibraryManager.shared.syncItemsToSystemPhotoLibrary(
@@ -2294,7 +2303,7 @@ private struct ChekiDetailCardFaceRenderer<
         }
         showToast(L10n.tr("已設定背面照片", "裏面を設定しました"))
 
-        if UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary") {
+        if UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true {
             Task {
                 await PhotoLibraryManager.shared.syncItemsToSystemPhotoLibrary(
                     [target],
@@ -2427,9 +2436,25 @@ private struct ChekiDetailCardFaceRenderer<
             }
         }
 
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let rootVC = scene.windows.first?.rootViewController {
-            rootVC.present(activityVC, animated: true)
+        let windowScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        if let scene = windowScene,
+           var topVC = scene.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene.windows.first?.rootViewController {
+            while let presented = topVC.presentedViewController {
+                topVC = presented
+            }
+            if let popover = activityVC.popoverPresentationController {
+                popover.sourceView = topVC.view
+                popover.sourceRect = CGRect(
+                    x: max(44, topVC.view.bounds.midX - 120),
+                    y: max(44, topVC.view.bounds.height - 72),
+                    width: 44,
+                    height: 44
+                )
+            }
+            topVC.present(activityVC, animated: true)
         }
     }
 
@@ -2592,7 +2617,14 @@ private struct ChekiQuadCropEditorView: View {
     @State private var isProcessingCrop: Bool = false
     @State private var statusBannerText: String? = nil
 
-    private let cornerNames = ["左上", "右上", "右下", "左下"]
+    private var cornerNames: [String] {
+        [
+            L10n.tr("左上", "左上"),
+            L10n.tr("右上", "右上"),
+            L10n.tr("右下", "右下"),
+            L10n.tr("左下", "左下")
+        ]
+    }
 
     init(
         item: ChekiItem,
@@ -2692,7 +2724,7 @@ private struct ChekiQuadCropEditorView: View {
                     .liquidGlassCircle(size: ChromeMetrics.circle, ink: .white, fallbackStroke: .white)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("取消裁切")
+            .accessibilityLabel(L10n.tr("取消裁切", "トリミングをキャンセル"))
 
             Spacer()
 
@@ -3002,7 +3034,7 @@ private struct ChekiQuadCropEditorView: View {
                     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 }
         )
-        .accessibilityLabel("移動\(cornerNames[index])頂點")
+        .accessibilityLabel(L10n.tr("移動\(cornerNames[index])頂點", "\(cornerNames[index])の頂点を移動"))
     }
 
     // MARK: - 頂點局部放大鏡 (Magnifying Loupe + 中心十字準星)
@@ -4060,6 +4092,7 @@ private struct Cheki3DFlipContainer<Front: View, Back: View>: View, Animatable {
 
 struct InAppBacksidePickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let targetItem: ChekiItem
     let candidates: [ChekiItem]
@@ -4088,11 +4121,10 @@ struct InAppBacksidePickerSheet: View {
     @State private var selectedCandidateID: UUID? = nil
     @State private var mergeAndRemoveSource: Bool = true
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
-    ]
+    private var columns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 5 : 3
+        return Array(repeating: GridItem(.flexible(), spacing: 10), count: count)
+    }
 
     private var availableScopes: [FilterScope] {
         if targetItem.idolMember != nil {
@@ -4133,7 +4165,7 @@ struct InAppBacksidePickerSheet: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
                     if availableScopes.count > 1 {
-                        Picker("篩選範圍", selection: $filterScope.animation(ChekiMotion.toggle)) {
+                        Picker(L10n.tr("篩選範圍", "絞り込み"), selection: $filterScope.animation(ChekiMotion.toggle)) {
                             ForEach(availableScopes) { scope in
                                 if scope == .sameAlbum, let name = targetItem.idolMember?.stageName {
                                     Text("\(scope.displayName) · \(name)").tag(scope)

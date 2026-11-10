@@ -305,7 +305,10 @@ final class StoreKitManager {
         logger.info("DEBUG 模擬器模式切換 ChekiLens Pro 狀態: \(nextState) (contributorTier: \(useHalfPriceTier))")
         return .simulatedToggle(isUnlocked: nextState)
         #else
-        let err = "目前無法連線至 App Store 取得商品資訊，請稍後再試。"
+        let err = L10n.tr(
+            "目前無法連線至 App Store 取得商品資訊，請稍後再試。",
+            "現在 App Store に接続して商品情報を取得できません。しばらくしてからもう一度お試しください。"
+        )
         lastErrorMessage = err
         return .failed(err)
         #endif

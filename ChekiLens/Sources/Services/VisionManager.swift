@@ -390,10 +390,14 @@ nonisolated enum VisionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .imageLoadFailed(let name): return "無法載入圖片：\(name)"
-        case .preprocessFailed:         return "影像預處理失敗"
-        case .detectionFailed:          return "三層偵測均失敗，無法找到拍立得邊框"
-        case .perspectiveCorrectionFailed: return "透視校正失敗"
+        case .imageLoadFailed(let name):
+            return L10n.tr("無法載入圖片：\(name)", "画像を読み込めません：\(name)")
+        case .preprocessFailed:
+            return L10n.tr("影像預處理失敗", "画像の前処理に失敗しました")
+        case .detectionFailed:
+            return L10n.tr("三層偵測均失敗，無法找到拍立得邊框", "チェキの枠を検出できませんでした")
+        case .perspectiveCorrectionFailed:
+            return L10n.tr("透視校正失敗", "台形補正に失敗しました")
         }
     }
 }

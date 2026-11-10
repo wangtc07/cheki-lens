@@ -105,7 +105,7 @@ struct SettingsMenuButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label("設定", systemImage: "gearshape")
+            Label(L10n.tr("設定", "設定"), systemImage: "gearshape")
         }
     }
 }
@@ -121,14 +121,14 @@ struct AlbumNavTrailingToolbar<MenuContent: View>: ToolbarContent {
             Button(action: onCreate) {
                 Image(systemName: "plus")
             }
-            .accessibilityLabel("團體 / 成員")
+            .accessibilityLabel(L10n.tr("團體 / 成員", "グループ / メンバー"))
 
             Menu {
                 menuContent()
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
-            .accessibilityLabel("更多")
+            .accessibilityLabel(L10n.tr("更多", "その他"))
         }
     }
 }
