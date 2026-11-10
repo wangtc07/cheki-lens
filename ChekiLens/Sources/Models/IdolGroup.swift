@@ -31,9 +31,9 @@ final class IdolGroup {
 
     // MARK: Relations
 
-    /// 旗下偶像成員清單
+    /// 旗下偶像成員清單（CloudKit 規範要求所有 Relationship 必須為 Optional）
     @Relationship(deleteRule: .cascade, inverse: \IdolMember.group)
-    var members: [IdolMember] = []
+    var members: [IdolMember]? = []
 
     // MARK: Init
 
@@ -62,7 +62,7 @@ extension IdolGroup {
 
     /// 按排序權重與創建時間排序的成員清單
     var sortedMembers: [IdolMember] {
-        members.sorted {
+        (members ?? []).sorted {
             if $0.sortOrder != $1.sortOrder { return $0.sortOrder < $1.sortOrder }
             return $0.stageName < $1.stageName
         }
@@ -70,6 +70,6 @@ extension IdolGroup {
 
     /// 旗下拍立得總張數（聚合各成員）
     var totalChekiCount: Int {
-        members.reduce(0) { $0 + $1.chekiItems.count }
+        (members ?? []).reduce(0) { $0 + ($1.chekiItems ?? []).count }
     }
 }

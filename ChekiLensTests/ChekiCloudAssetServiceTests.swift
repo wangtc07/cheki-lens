@@ -201,4 +201,20 @@ final class ChekiCloudAssetServiceTests: XCTestCase {
         XCTAssertNotNil(resolved)
         XCTAssertEqual(resolved?.source, .fallbackThumbnail)
     }
+
+    func test_resolveImage_track2B_defaultsPhotoSyncToEnabledWhenUnset() async throws {
+        let testImage = makeTestImage()
+        let jpegData = testImage.jpegData(compressionQuality: 0.85)!
+
+        let item = ChekiItem()
+        modelContext.insert(item)
+
+        mockCloudFetcher.remoteAssets["\(item.id.uuidString)_frontImageData"] = jpegData
+        testUserDefaults.removeObject(forKey: "autoSyncToPhotosLibrary")
+
+        let resolved = try await sut.resolveImage(for: item, side: .front)
+        XCTAssertNotNil(resolved)
+        XCTAssertEqual(resolved?.source, .cloudKitAsset)
+        XCTAssertEqual(mockPhotoLoader.savedImages.count, 1, "Unset autoSyncToPhotosLibrary should default to true")
+    }
 }

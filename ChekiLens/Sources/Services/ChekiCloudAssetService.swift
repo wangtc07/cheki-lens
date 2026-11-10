@@ -292,7 +292,7 @@ public final class ChekiCloudAssetService: @unchecked Sendable {
             try? await cacheManager.store(image: cloudImg, data: cloudData, forKey: key)
 
             // 軌道 2B：若本機啟用「相簿同步」且該照片尚未於本機相簿建檔，下載後自動存入本機相簿
-            let autoSyncPhotos = userDefaults.bool(forKey: "autoSyncToPhotosLibrary")
+            let autoSyncPhotos = userDefaults.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
             let hasLocalAsset = (side == .front ? item.frontAssetIdentifier : item.backAssetIdentifier) != nil
 
             if autoSyncPhotos && !hasLocalAsset {

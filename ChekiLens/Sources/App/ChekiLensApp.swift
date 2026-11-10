@@ -8,13 +8,20 @@ import SwiftData
 struct ChekiLensApp: App {
 
     /// 共用 ModelContainer，於 App 層注入整個視圖樹
-    var sharedModelContainer: ModelContainer = ModelContainerProvider.live
+    let sharedModelContainer: ModelContainer
+
+    init() {
+        _ = CloudKitSyncManager.shared
+        self.sharedModelContainer = ModelContainerProvider.live
+    }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .task {
+                    _ = CloudKitSyncManager.shared
                     await StoreKitManager.shared.initializeStore()
+                    await CloudKitSyncManager.shared.refreshAccountStatus()
                 }
         }
         .modelContainer(sharedModelContainer)

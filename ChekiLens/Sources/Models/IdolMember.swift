@@ -39,9 +39,9 @@ final class IdolMember {
     /// 所屬團體（nil 表示未分類成員）
     var group: IdolGroup? = nil
 
-    /// 此成員擁有的全部拍立得
+    /// 此成員擁有的全部拍立得（CloudKit 規範要求所有 Relationship 必須為 Optional）
     @Relationship(deleteRule: .cascade, inverse: \ChekiItem.idolMember)
-    var chekiItems: [ChekiItem] = []
+    var chekiItems: [ChekiItem]? = []
 
     // MARK: Init
 
@@ -84,13 +84,13 @@ extension IdolMember {
 
     /// 最新一張拍立得（按 displayDate 排序）
     var latestCheki: ChekiItem? {
-        chekiItems
+        (chekiItems ?? [])
             .filter { !$0.isDeleted && $0.modelContext != nil }
             .max(by: { $0.displayDate < $1.displayDate })
     }
 
     /// 完成處理的拍立得數量
     var completedChekiCount: Int {
-        chekiItems.filter { !$0.isDeleted && $0.modelContext != nil && $0.processingState == .completed }.count
+        (chekiItems ?? []).filter { !$0.isDeleted && $0.modelContext != nil && $0.processingState == .completed }.count
     }
 }

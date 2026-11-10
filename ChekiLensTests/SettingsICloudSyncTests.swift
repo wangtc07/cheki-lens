@@ -36,7 +36,7 @@ final class SettingsICloudSyncTests: XCTestCase {
         XCTAssertEqual(manager.accountStatusDescription, L10n.tr("帳號受限制", "アカウント制限中"))
 
         manager.setAccountStatusForTesting(.temporarilyUnavailable)
-        XCTAssertEqual(manager.accountStatusDescription, L10n.tr("服務暫時無法使用", "服務一時利用不可"))
+        XCTAssertEqual(manager.accountStatusDescription, L10n.tr("服務暫時無法使用", "サービス一時利用不可"))
 
         manager.setAccountStatusForTesting(.couldNotDetermine)
         XCTAssertEqual(manager.accountStatusDescription, L10n.tr("檢查中...", "確認中..."))

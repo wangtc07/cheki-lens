@@ -112,7 +112,7 @@ final class ChekiMirrorDeletionManager {
             for await _ in NotificationCenter.default.notifications(named: remoteChangeName) {
                 guard let self else { return }
                 self.logger.info("檢測到遠端資料庫變更通知，啟動鏡像刪除與復原調和")
-                let autoSync = UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary")
+                let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
                 _ = await self.reconcileMirrorDeletions(in: modelContext, autoDeleteFromPhotos: autoSync)
             }
         }

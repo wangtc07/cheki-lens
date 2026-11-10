@@ -91,7 +91,7 @@ struct ContentView: View {
             _ = await PhotoLibraryManager.shared.syncAllExternalEditsFromSystemPhotoLibrary(modelContext: modelContext)
             _ = try? await ChekiTrashManager.shared.purgeExpiredItems(in: modelContext)
             ChekiMirrorDeletionManager.shared.startListeningForRemoteChanges(modelContext: modelContext)
-            let autoSync = UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary")
+            let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
             _ = await ChekiMirrorDeletionManager.shared.reconcileMirrorDeletions(in: modelContext, autoDeleteFromPhotos: autoSync)
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -99,7 +99,7 @@ struct ContentView: View {
             Task {
                 _ = await PhotoLibraryManager.shared.syncAllExternalEditsFromSystemPhotoLibrary(modelContext: modelContext)
                 _ = try? await ChekiTrashManager.shared.purgeExpiredItems(in: modelContext)
-                let autoSync = UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary")
+                let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
                 _ = await ChekiMirrorDeletionManager.shared.reconcileMirrorDeletions(in: modelContext, autoDeleteFromPhotos: autoSync)
             }
         }

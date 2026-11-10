@@ -1,6 +1,51 @@
 import Foundation
 import CloudKit
+import CoreData
 import OSLog
+
+// MARK: - CloudKitMirroringEventSnapshot
+
+/// 將 `NSPersistentCloudKitContainer.Event` 封裝為可測試之輕量值型別
+public struct CloudKitMirroringEventSnapshot: Equatable, Sendable {
+    public enum EventKind: Equatable, Sendable {
+        case setup
+        case `import`
+        case export
+    }
+
+    public let kind: EventKind
+    public let endDate: Date?
+    public let succeeded: Bool
+    public let errorDescription: String?
+
+    public init(
+        kind: EventKind,
+        endDate: Date? = nil,
+        succeeded: Bool = true,
+        errorDescription: String? = nil
+    ) {
+        self.kind = kind
+        self.endDate = endDate
+        self.succeeded = succeeded
+        self.errorDescription = errorDescription
+    }
+
+    public init(event: NSPersistentCloudKitContainer.Event) {
+        switch event.type {
+        case .setup:
+            self.kind = .setup
+        case .import:
+            self.kind = .import
+        case .export:
+            self.kind = .export
+        @unknown default:
+            self.kind = .export
+        }
+        self.endDate = event.endDate
+        self.succeeded = event.succeeded
+        self.errorDescription = event.error?.localizedDescription
+    }
+}
 
 // MARK: - CloudKitSyncState
 
@@ -169,17 +214,28 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
     private var accountChangeListenerTask: Task<Void, Never>?
 
     @ObservationIgnored
+    private var mirroringEventListenerTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var liveMirroringError: String?
+
+    @ObservationIgnored
     private let container: CloudKitContainerProtocol
+
+    @ObservationIgnored
+    private let checkLiveContainerStatus: Bool
 
     // MARK: Init
 
     public init(container: CloudKitContainerProtocol? = nil, eagerRefresh: Bool = false) {
+        self.checkLiveContainerStatus = (container == nil)
         self.container = container ?? LiveCloudKitContainer()
         self.isICloudSyncEnabled = UserDefaults.standard.object(forKey: Self.syncEnabledStorageKey) as? Bool ?? true
         if let timestamp = UserDefaults.standard.object(forKey: Self.lastSyncTimestampStorageKey) as? Double {
             self.lastSyncDate = Date(timeIntervalSince1970: timestamp)
         }
         setupAccountChangeListener()
+        setupMirroringEventListener()
         if eagerRefresh {
             Task {
                 await refreshAccountStatus()
@@ -189,9 +245,10 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
 
     deinit {
         accountChangeListenerTask?.cancel()
+        mirroringEventListenerTask?.cancel()
     }
 
-    // MARK: Account Monitoring
+    // MARK: Account & Mirroring Monitoring
 
     private func setupAccountChangeListener() {
         guard CloudKitEntitlementChecker.isCloudKitEntitled else { return }
@@ -200,6 +257,68 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
                 guard let self else { return }
                 self.logger.info("檢測到 Apple ID / iCloud 帳號變更通知，重新檢查帳號狀態")
                 await self.refreshAccountStatus()
+            }
+        }
+    }
+
+    private func setupMirroringEventListener() {
+        guard checkLiveContainerStatus else { return }
+        mirroringEventListenerTask = Task { [weak self] in
+            for await notification in NotificationCenter.default.notifications(
+                named: NSPersistentCloudKitContainer.eventChangedNotification
+            ) {
+                guard let self else { return }
+                guard ModelContainerProvider.isLiveCloudKitActive else { continue }
+                guard let event = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
+                        as? NSPersistentCloudKitContainer.Event else {
+                    continue
+                }
+                self.applyMirroringEvent(CloudKitMirroringEventSnapshot(event: event))
+            }
+        }
+    }
+
+    /// 接收 CoreData CloudKit Mirroring 事件快照並更新真實同步狀態
+    public func applyMirroringEvent(_ event: CloudKitMirroringEventSnapshot) {
+        guard isICloudSyncEnabled else {
+            syncState = .disabled
+            return
+        }
+
+        if let endDate = event.endDate {
+            if !event.succeeded || event.errorDescription != nil {
+                let message = event.errorDescription
+                    ?? L10n.tr("iCloud 資料庫同步失敗", "iCloud データベースの同期に失敗しました")
+                if event.kind == .setup {
+                    liveMirroringError = message
+                }
+                logger.error("CloudKit Mirroring 事件失敗 (\(String(describing: event.kind))): \(message)")
+                syncState = .failed(message)
+                return
+            }
+
+            liveMirroringError = nil
+            switch event.kind {
+            case .import, .export:
+                if lastSyncDate == nil || endDate >= lastSyncDate! {
+                    lastSyncDate = endDate
+                    UserDefaults.standard.set(endDate.timeIntervalSince1970, forKey: Self.lastSyncTimestampStorageKey)
+                }
+                syncState = .succeeded(lastSyncDate ?? endDate)
+                logger.info("CloudKit Mirroring \(String(describing: event.kind)) 完成於: \(endDate)")
+            case .setup:
+                if case .syncing = syncState {
+                    updateSyncState()
+                } else if case .failed = syncState {
+                    updateSyncState()
+                }
+            }
+        } else {
+            switch event.kind {
+            case .import, .export:
+                syncState = .syncing
+            case .setup:
+                break
             }
         }
     }
@@ -243,6 +362,12 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
             return
         }
 
+        if let containerBlocker = liveContainerBlockerMessage() {
+            syncState = .failed(containerBlocker)
+            logger.error("CloudKit 本地資料庫未就緒，略過假性同步回報: \(containerBlocker)")
+            return
+        }
+
         syncState = .syncing
         logger.info("手動觸發 iCloud 雲端同步...")
 
@@ -252,17 +377,36 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
             self.lastSyncDate = now
             UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.lastSyncTimestampStorageKey)
             self.syncState = .succeeded(now)
-            self.logger.info("iCloud 雲端同步成功完成於: \(now)")
+            self.logger.info("iCloud 雲端連線檢查完成，交由 SwiftData 背景佇列同步於: \(now)")
         } catch {
             self.logger.error("iCloud 雲端同步失敗: \(error.localizedDescription)")
             self.syncState = .failed(error.localizedDescription)
         }
     }
 
+    private func liveContainerBlockerMessage() -> String? {
+        guard checkLiveContainerStatus else { return liveMirroringError }
+        if let fallbackError = ModelContainerProvider.liveCloudKitFallbackError {
+            return L10n.tr("資料庫未連上 CloudKit：\(fallbackError)", "CloudKit データベース接続エラー：\(fallbackError)")
+        }
+        if ModelContainerProvider.shouldEnableCloudKitSync() && !ModelContainerProvider.isLiveCloudKitActive {
+            return L10n.tr("請重新啟動 App 以啟用 iCloud 雲端同步", "iCloud 同期を有効にするにはアプリを再起動してください")
+        }
+        if let liveMirroringError {
+            return liveMirroringError
+        }
+        return nil
+    }
+
     /// 更新內部同步狀態機
     private func updateSyncState() {
         if !isICloudSyncEnabled {
             syncState = .disabled
+            return
+        }
+
+        if let containerBlocker = liveContainerBlockerMessage() {
+            syncState = .failed(containerBlocker)
             return
         }
 
@@ -306,7 +450,7 @@ public final class CloudKitSyncManager: CloudKitSyncManaging {
         case .restricted:
             return L10n.tr("帳號受限制", "アカウント制限中")
         case .temporarilyUnavailable:
-            return L10n.tr("服務暫時無法使用", "服務一時利用不可")
+            return L10n.tr("服務暫時無法使用", "サービス一時利用不可")
         case .couldNotDetermine:
             return L10n.tr("檢查中...", "確認中...")
         @unknown default:

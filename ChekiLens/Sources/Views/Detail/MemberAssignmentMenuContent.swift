@@ -293,7 +293,7 @@ enum ChekiBacksideActionHelper {
         try? modelContext.save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
 
-        if UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary") {
+        if UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true {
             Task { @MainActor in
                 await PhotoLibraryManager.shared.syncItemsToSystemPhotoLibrary(
                     [target],
@@ -350,7 +350,7 @@ enum ChekiBacksideActionHelper {
         try? modelContext.save()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
 
-        if UserDefaults.standard.bool(forKey: "autoSyncToPhotosLibrary") {
+        if UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true {
             Task { @MainActor in
                 await PhotoLibraryManager.shared.syncItemsToSystemPhotoLibrary(
                     [target],

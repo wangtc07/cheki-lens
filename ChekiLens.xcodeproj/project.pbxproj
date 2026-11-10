@@ -29,9 +29,22 @@
 		D7EF56FE306DECA500C522ED /* ChekiLensUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ChekiLensUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		D7EF56E8306DECA300C522ED /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = D7EF56E4306DECA300C522ED /* ChekiLens */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		D7EF56E7306DECA300C522ED /* ChekiLens */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D7EF56E8306DECA300C522ED /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
 			path = ChekiLens;
 			sourceTree = "<group>";
 		};
@@ -401,6 +414,7 @@
 				DEVELOPMENT_TEAM = YQ96QH9M8W;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ChekiLens/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要使用相機拍攝拍立得照片，並進行即時邊框偵測與正位裁切。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "需要寫入權限將處理好的拍立得與原圖存入您的專屬相簿中。";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "需要存取相簿以匯入拍立得照片進行掃描與辨識。";
@@ -437,6 +451,7 @@
 				DEVELOPMENT_TEAM = YQ96QH9M8W;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ChekiLens/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "需要使用相機拍攝拍立得照片，並進行即時邊框偵測與正位裁切。";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "需要寫入權限將處理好的拍立得與原圖存入您的專屬相簿中。";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "需要存取相簿以匯入拍立得照片進行掃描與辨識。";

@@ -25,12 +25,20 @@ public enum ModelContainerProvider {
 
     // MARK: Live Container
 
+    /// 目前正式容器是否已實際連上 CloudKit（若降級為本機 Store 則為 false）
+    @MainActor
+    public private(set) static var isLiveCloudKitActive: Bool = false
+
+    /// 若正式容器啟用 CloudKit 失敗並降級為本機 Store，記錄具體錯誤訊息供診斷與 UI 呈現
+    @MainActor
+    public private(set) static var liveCloudKitFallbackError: String? = nil
+
     /// 正式持久化 ModelContainer
     /// 依據 Pro 買斷狀態與 iCloud 同步開關決定是否連接 CloudKit
     @MainActor
     public static var live: ModelContainer = {
         let enableCloudKit = shouldEnableCloudKitSync()
-        return createContainerWithFallback(enableCloudKit: enableCloudKit)
+        return createContainerWithFallback(enableCloudKit: enableCloudKit, recordLiveStatus: true)
     }()
 
     /// 判定當前是否應啟用 CloudKit 雲端同步
@@ -81,15 +89,28 @@ public enum ModelContainerProvider {
     @MainActor
     public static func createContainerWithFallback(
         enableCloudKit: Bool,
-        storeURL: URL? = nil
+        storeURL: URL? = nil,
+        recordLiveStatus: Bool = false
     ) -> ModelContainer {
         if enableCloudKit {
             do {
-                return try createContainer(enableCloudKit: true, storeURL: storeURL)
+                let container = try createContainer(enableCloudKit: true, storeURL: storeURL)
+                if recordLiveStatus {
+                    isLiveCloudKitActive = true
+                    liveCloudKitFallbackError = nil
+                }
+                return container
             } catch {
                 let logger = Logger(subsystem: "com.chekilens.app", category: "ModelContainerProvider")
                 logger.error("⚠️ CloudKit 容器初始化失敗，降級為純本機 Store: \(error.localizedDescription)")
+                if recordLiveStatus {
+                    isLiveCloudKitActive = false
+                    liveCloudKitFallbackError = error.localizedDescription
+                }
             }
+        } else if recordLiveStatus {
+            isLiveCloudKitActive = false
+            liveCloudKitFallbackError = nil
         }
 
         do {
@@ -110,10 +131,11 @@ public enum ModelContainerProvider {
         let targetContext = targetContainer.mainContext
 
         let sourceGroups = try sourceContext.fetch(FetchDescriptor<IdolGroup>())
-        let existingTargetGroupIDs = Set((try targetContext.fetch(FetchDescriptor<IdolGroup>())).map(\.id))
+        let existingTargetGroups = try targetContext.fetch(FetchDescriptor<IdolGroup>())
+        var targetGroupsByID = Dictionary(uniqueKeysWithValues: existingTargetGroups.map { ($0.id, $0) })
 
         var migratedGroups = 0
-        for group in sourceGroups where !existingTargetGroupIDs.contains(group.id) {
+        for group in sourceGroups where targetGroupsByID[group.id] == nil {
             let newGroup = IdolGroup(
                 id: group.id,
                 name: group.name,
@@ -123,14 +145,17 @@ public enum ModelContainerProvider {
                 lastModifiedAt: group.lastModifiedAt
             )
             targetContext.insert(newGroup)
+            targetGroupsByID[newGroup.id] = newGroup
             migratedGroups += 1
         }
 
         let sourceMembers = try sourceContext.fetch(FetchDescriptor<IdolMember>())
-        let existingTargetMemberIDs = Set((try targetContext.fetch(FetchDescriptor<IdolMember>())).map(\.id))
+        let existingTargetMembers = try targetContext.fetch(FetchDescriptor<IdolMember>())
+        var targetMembersByID = Dictionary(uniqueKeysWithValues: existingTargetMembers.map { ($0.id, $0) })
 
         var migratedMembers = 0
-        for member in sourceMembers where !existingTargetMemberIDs.contains(member.id) {
+        for member in sourceMembers where targetMembersByID[member.id] == nil {
+            let resolvedGroup = member.group.flatMap { targetGroupsByID[$0.id] }
             let newMember = IdolMember(
                 id: member.id,
                 stageName: member.stageName,
@@ -139,21 +164,33 @@ public enum ModelContainerProvider {
                 tags: member.tags,
                 createdAt: member.createdAt,
                 sortOrder: member.sortOrder,
-                lastModifiedAt: member.lastModifiedAt
+                lastModifiedAt: member.lastModifiedAt,
+                group: resolvedGroup
             )
             targetContext.insert(newMember)
+            targetMembersByID[newMember.id] = newMember
             migratedMembers += 1
         }
 
         let sourceItems = try sourceContext.fetch(FetchDescriptor<ChekiItem>())
         let existingTargetItems = try targetContext.fetch(FetchDescriptor<ChekiItem>())
-        let targetItemsByID = Dictionary(uniqueKeysWithValues: existingTargetItems.map { ($0.id, $0) })
+        var targetItemsByID = Dictionary(uniqueKeysWithValues: existingTargetItems.map { ($0.id, $0) })
 
         var migratedChekis = 0
         for item in sourceItems {
+            let resolvedPrimaryMember = item.idolMember.flatMap { targetMembersByID[$0.id] }
+            let resolvedAssignedMembers = item.assignedMemberIDs.compactMap { targetMembersByID[$0] }
+
             if let existing = targetItemsByID[item.id] {
                 // 已存在項目：以 LWW (Last-Write-Wins) 規則合併衝突
                 if existing.mergeLWW(with: item) {
+                    if let resolvedPrimaryMember {
+                        existing.idolMember = resolvedPrimaryMember
+                    } else if let firstAssigned = resolvedAssignedMembers.first {
+                        existing.idolMember = firstAssigned
+                    } else if item.idolMember == nil && resolvedAssignedMembers.isEmpty {
+                        existing.idolMember = nil
+                    }
                     migratedChekis += 1
                 }
             } else {
@@ -182,9 +219,15 @@ public enum ModelContainerProvider {
                     frontAssetIdentifier: item.frontAssetIdentifier,
                     backAssetIdentifier: item.backAssetIdentifier,
                     cloudIdentifier: item.cloudIdentifier,
-                    backCloudIdentifier: item.backCloudIdentifier
+                    backCloudIdentifier: item.backCloudIdentifier,
+                    idolMember: resolvedPrimaryMember,
+                    assignedMembers: resolvedAssignedMembers.isEmpty ? nil : resolvedAssignedMembers
                 )
+                if let rawAssignedJSON = item.assignedMemberIDsJSON {
+                    newItem.assignedMemberIDsJSON = rawAssignedJSON
+                }
                 targetContext.insert(newItem)
+                targetItemsByID[newItem.id] = newItem
                 migratedChekis += 1
             }
         }
@@ -195,9 +238,14 @@ public enum ModelContainerProvider {
 
         var migratedMemos = 0
         for memo in sourceMemos {
+            let resolvedItem = memo.chekiItem.flatMap { targetItemsByID[$0.id] }
             if let existing = targetMemosByID[memo.id] {
                 // 已存在備忘：以 LWW 規則合併衝突
                 if existing.mergeLWW(with: memo) {
+                    if existing.chekiItem == nil, let resolvedItem {
+                        existing.chekiItem = resolvedItem
+                        resolvedItem.memo = existing
+                    }
                     migratedMemos += 1
                 }
             } else {
@@ -208,9 +256,11 @@ public enum ModelContainerProvider {
                     hashtags: memo.hashtags,
                     createdAt: memo.createdAt,
                     updatedAt: memo.updatedAt,
-                    lastModifiedAt: memo.lastModifiedAt
+                    lastModifiedAt: memo.lastModifiedAt,
+                    chekiItem: resolvedItem
                 )
                 targetContext.insert(newMemo)
+                resolvedItem?.memo = newMemo
                 migratedMemos += 1
             }
         }
