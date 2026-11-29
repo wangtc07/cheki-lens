@@ -85,4 +85,73 @@ final class PhotoLibraryDateSyncTests: XCTestCase {
         let didSync = await PhotoLibraryManager.shared.syncItemDateToPhotoLibraryIfNeeded(item, modelContext: context)
         XCTAssertFalse(didSync, "已移入垃圾桶（最近刪除）的拍立得不應同步至相簿")
     }
+
+    func test_ocrDateParsing_twoLineHeartAndCompactFormats() async {
+        let vision = VisionManager()
+        let cal = Calendar(identifier: .gregorian)
+
+        let cases: [(String, Int, Int, Int)] = [
+            // 兩行左下／右下合併後格式（含手寫愛心誤判為 r / г / x / v）
+            ("2026r 11x22", 2026, 11, 22),
+            ("2026г 11x22", 2026, 11, 22),
+            ("2026 11♡22", 2026, 11, 22),
+            ("2026♡ 11v22", 2026, 11, 22),
+            ("2026 11/22", 2026, 11, 22),
+            ("'26 11x22", 2026, 11, 22),
+            // 上方白框愛心取代 0 與連結數字（2♡26 11♡22 -> 202611222 / 202611022 / 20261122）
+            ("2♡26 11♡22", 2026, 11, 22),
+            ("2♡2611♡22", 2026, 11, 22),
+            ("20261122", 2026, 11, 22),
+            ("202611222", 2026, 11, 22),
+            ("202611022", 2026, 11, 22),
+            ("2♥26.11.22", 2026, 11, 22),
+        ]
+
+        for (raw, expectedY, expectedM, expectedD) in cases {
+            let result = await vision.findBestDateMatch(in: [(raw, 0.95)], allowMonthDayOnly: false)
+            XCTAssertNotNil(result, "應能正確解析手寫日期候選：\(raw)")
+            if let date = result?.date {
+                XCTAssertEqual(cal.component(.year, from: date), expectedY, "年份不符：\(raw)")
+                XCTAssertEqual(cal.component(.month, from: date), expectedM, "月份不符：\(raw)")
+                XCTAssertEqual(cal.component(.day, from: date), expectedD, "日期不符：\(raw)")
+            }
+        }
+    }
+
+    func test_ocrRecognizeDate_bottomLeftAndBottomRightTwoLineImages() async throws {
+        let vision = VisionManager()
+        let cal = Calendar(identifier: .gregorian)
+
+        func makeTwoLineChekiImage(isRightAligned: Bool) -> CGImage {
+            let size = CGSize(width: 540, height: 860)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let uiImage = renderer.image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                // 模擬中間暗色相片窗
+                UIColor(white: 0.12, alpha: 1.0).setFill()
+                ctx.fill(CGRect(x: 40, y: 50, width: 460, height: 610))
+
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.boldSystemFont(ofSize: 42),
+                    .foregroundColor: UIColor.systemBlue,
+                ]
+                let xOrigin: CGFloat = isRightAligned ? 340 : 45
+                ("2026" as NSString).draw(at: CGPoint(x: xOrigin, y: 700), withAttributes: attrs)
+                ("11.22" as NSString).draw(at: CGPoint(x: xOrigin, y: 755), withAttributes: attrs)
+            }
+            return uiImage.cgImage!
+        }
+
+        for isRight in [false, true] {
+            let cgImage = makeTwoLineChekiImage(isRightAligned: isRight)
+            let res = await vision.recognizeDate(from: cgImage)
+            XCTAssertNotNil(res, isRight ? "應能辨識右下兩行日期" : "應能辨識左下兩行日期")
+            if let date = res?.date {
+                XCTAssertEqual(cal.component(.year, from: date), 2026)
+                XCTAssertEqual(cal.component(.month, from: date), 11)
+                XCTAssertEqual(cal.component(.day, from: date), 22)
+            }
+        }
+    }
 }

@@ -71,6 +71,32 @@ extension VisionManager {
             return best
         }
 
+        // 左下・右下・上部細帯の専用 ROI（2行日付「2026 / 11♡22」や上部白枠日付「2♡26 11♡22」の分離認識精度向上）
+        var cornerROIs: [CGImage] = []
+        let topStripH = max(1, Int(Double(imgH) * 0.24))
+        if let topStrip = croppedImage.cropping(to: CGRect(x: 0, y: 0, width: imgW, height: topStripH)) {
+            cornerROIs.append(topStrip)
+        }
+        let cornerBottomY = Int(Double(imgH) * 0.66)
+        let cornerBottomH = max(1, imgH - cornerBottomY)
+        let leftW = max(1, Int(Double(imgW) * 0.60))
+        if let bottomLeftROI = croppedImage.cropping(to: CGRect(x: 0, y: cornerBottomY, width: leftW, height: cornerBottomH)) {
+            cornerROIs.append(bottomLeftROI)
+        }
+        let rightX = Int(Double(imgW) * 0.40)
+        let rightW = max(1, imgW - rightX)
+        if let bottomRightROI = croppedImage.cropping(to: CGRect(x: rightX, y: cornerBottomY, width: rightW, height: cornerBottomH)) {
+            cornerROIs.append(bottomRightROI)
+        }
+
+        for roi in cornerROIs {
+            allCandidates.append(contentsOf: extractTextCandidates(from: roi))
+        }
+
+        if let best = findBestDateMatch(in: allCandidates, allowMonthDayOnly: false) {
+            return best
+        }
+
         // まだ見つからない場合、ポスカ（蛍光ペン・パステル色）対策としてコントラスト強調パスを実行
         if let enhancedCG = makeContrastEnhancedImage(from: croppedImage) {
             var enhancedROIs: [CGImage] = [enhancedCG]
@@ -89,6 +115,15 @@ extension VisionManager {
                 height: enhancedCG.height - Int(Double(enhancedCG.height) * 0.64)
             )) {
                 enhancedROIs.append(bottomEnhanced)
+            }
+            let eBottomY = Int(Double(enhancedCG.height) * 0.66)
+            let eBottomH = max(1, enhancedCG.height - eBottomY)
+            if let eBL = enhancedCG.cropping(to: CGRect(x: 0, y: eBottomY, width: max(1, Int(Double(enhancedCG.width) * 0.60)), height: eBottomH)) {
+                enhancedROIs.append(eBL)
+            }
+            let eRightX = Int(Double(enhancedCG.width) * 0.40)
+            if let eBR = enhancedCG.cropping(to: CGRect(x: eRightX, y: eBottomY, width: max(1, enhancedCG.width - eRightX), height: eBottomH)) {
+                enhancedROIs.append(eBR)
             }
 
             for roi in enhancedROIs {
@@ -129,15 +164,61 @@ extension VisionManager {
         try? handler.perform([enRequest, jaRequest])
 
         for req in [enRequest, jaRequest] {
-            if let observations = req.results {
-                for obs in observations {
-                    for cand in obs.topCandidates(5) {
-                        results.append((cand.string, cand.confidence))
+            guard let observations = req.results else { continue }
+            for obs in observations {
+                for cand in obs.topCandidates(5) {
+                    results.append((cand.string, cand.confidence))
+                }
+            }
+            // 上下2行に分かれた手書き日付（例：左下／右下に 1行目「2026」2行目「11♡22」）を空間近接で結合
+            let multiLine = Self.combineAdjacentTwoLineObservations(observations)
+            results.append(contentsOf: multiLine)
+        }
+        return results
+    }
+
+    /// 同一リクエスト内で上下に隣接・水平位置が近い 2 つの認識行を結合し、2行日付候補を生成する
+    static func combineAdjacentTwoLineObservations(
+        _ observations: [VNRecognizedTextObservation]
+    ) -> [(String, Float)] {
+        struct LineEntry {
+            let box: CGRect
+            let candidates: [(String, Float)]
+        }
+
+        let lines: [LineEntry] = observations.compactMap { obs in
+            let cands = obs.topCandidates(2).map { ($0.string, $0.confidence) }
+            guard !cands.isEmpty else { return nil }
+            return LineEntry(box: obs.boundingBox, candidates: cands)
+        }
+        guard lines.count >= 2 else { return [] }
+
+        // Vision 座標系は y=0 が下端・y=1 が上端なので midY 降順で上から並べる
+        let sorted = lines.sorted { $0.box.midY > $1.box.midY }
+        var combined: [(String, Float)] = []
+
+        for i in 0..<sorted.count {
+            let upper = sorted[i]
+            for j in (i + 1)..<sorted.count {
+                let lower = sorted[j]
+                let centerDY = upper.box.midY - lower.box.midY
+                guard centerDY > 0.01, centerDY <= 0.55 else { continue }
+
+                let verticalGap = upper.box.minY - lower.box.maxY
+                guard verticalGap >= -0.10, verticalGap <= 0.30 else { continue }
+
+                let xOverlaps = max(upper.box.minX, lower.box.minX) <= min(upper.box.maxX, lower.box.maxX) + 0.14
+                let centerDX = abs(upper.box.midX - lower.box.midX)
+                guard xOverlaps || centerDX <= 0.28 else { continue }
+
+                for (uText, uConf) in upper.candidates {
+                    for (lText, lConf) in lower.candidates {
+                        combined.append(("\(uText) \(lText)", min(uConf, lConf)))
                     }
                 }
             }
         }
-        return results
+        return combined
     }
 
     private func makeContrastEnhancedImage(from cgImage: CGImage) -> CGImage? {
@@ -151,7 +232,7 @@ extension VisionManager {
         return context.createCGImage(output, from: output.extent)
     }
 
-    private func findBestDateMatch(
+    func findBestDateMatch(
         in candidates: [(String, Float)],
         allowMonthDayOnly: Bool
     ) -> OCRDateResult? {
@@ -226,10 +307,17 @@ extension VisionManager {
         let normalized = normalizeText(text)
 
         let patterns: [(pattern: String, format: String, tier: DatePatternTier)] = [
-            // 西暦 4 桁・クリーン一致（2025.11.3 / 2026,07,31 / 2025年11月3日）
+            // 西暦 4 桁・クリーン一致（2025.11.3 / 2026,07,31 / 2025年11月3日 / 2026 11.22 / 2行「2026r 11x22」「2026♡ 11v22」）
             (#"(?:^|[^\d])(20[1-3]\d)\s*[./\-,:;·•・年\s]\s*(1[0-2]|0?[1-9])\s*[./\-,:;·•・月\s]\s*([12]\d|3[01]|0?[1-9])\s*日?(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearClean),
+            (#"(?:^|[^\d])(20[1-3]\d)(?:[^\d\s]{1,2}\s+|\s*[./\-,:;·•・年\s♡♥☆★×xXvVuU]\s*)(1[0-2]|0?[1-9])\s*[./\-,:;·•・月\s♡♥☆★×xXvVuU]\s*([12]\d|3[01]|0?[1-9])\s*日?(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearClean),
             // 西暦 4 桁・末尾のハート♡や曜日記号が3桁目の数字（例: .310, .060, .223）として誤認識されたケース
             (#"(?:^|[^\d])(20[1-3]\d)\s*[./\-,:;·•・年\s]\s*(1[0-2]|0?[1-9])\s*[./\-,:;·•・月\s]\s*(\d{3})\s*日?(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearFallback),
+            // 西暦 4 桁・年月連結＋装飾区切り（例: "202611♡22", "202611x22", "202611.22"）
+            (#"(?:^|[^\d])(20[1-3]\d)(0[1-9]|1[0-2])\s*[./\-,:;·•・月\s♡♥☆★×xXvVuU]\s*([12]\d|3[01]|0?[1-9])\s*日?(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearFallback),
+            // 西暦 4 桁・8桁連結 yyyyMMdd（例: "20261122"）
+            (#"(?:^|[^\d])(20[1-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearFallback),
+            // 西暦 4 桁・9桁連結 yyyyMM<♡誤認識1桁>dd（例: "2♡26 11♡22" -> "202611222" / "202611022"）
+            (#"(?:^|[^\d])(20[1-3]\d)(0[1-9]|1[0-2])\d(0[1-9]|[12]\d|3[01])(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearFallback),
             // 西暦 4 桁・スラッシュが 1 に誤認識されたケース（例 "2026.7131" -> 2026.7/31）
             (#"(?:^|[^\d])(20[1-3]\d)\s*[./\-,:;·•・]\s*(0?[1-9]|1[0-2])1([0-2]\d|3[01])(?:$|[^\d])"#, "yyyy-M-d", .fourDigitYearFallback),
             // 西暦 4 桁・2番目のドットが掠れて消えたケース（例 "2025.113" や "2026.626"）
@@ -237,10 +325,11 @@ extension VisionManager {
             // 元号（R=令和, H=平成）
             (#"[RrＲ]\s*(\d{1,2})\s*[./\-,:;·•・年]\s*(\d{1,2})\s*[./\-,:;·•・月]\s*(\d{1,3})"#, "reiwa", .eraYear),
             (#"[HhＨ]\s*(\d{1,2})\s*[./\-,:;·•・年]\s*(\d{1,2})\s*[./\-,:;·•・月]\s*(\d{1,3})"#, "heisei", .eraYear),
-            // 西暦 2 桁（24.9.24 / '25.11.3 / 25/10/08）
-            (#"(?:^|[^\d])'?([1-3]\d)\s*[./\-,:;·•・年]\s*(\d{1,2})\s*[./\-,:;·•・月]\s*(\d{1,3})\s*日?(?:$|[^\d])"#, "yy-M-d", .twoDigitYear),
-            // 月/日のみ（スラッシュまたは「月/日」表記）
-            (#"(?:^|[^\d.])(1[0-2]|0?[1-9])\s*[/／月]\s*([12]\d|3[01]|0?[1-9])\s*日?(?:$|[^\d.])"#, "M-d", .monthDayOnly),
+            // 西暦 2 桁（24.9.24 / '25.11.3 / 25/10/08 / 2行「'26 11x22」）
+            (#"(?:^|[^\d])'?([1-3]\d)\s*[./\-,:;·•・年♡♥☆★×xXvVuU]\s*(1[0-2]|0?[1-9])\s*[./\-,:;·•・月♡♥☆★×xXvVuU]\s*(\d{1,3})\s*日?(?:$|[^\d])"#, "yy-M-d", .twoDigitYear),
+            (#"(?:^|[^\d])'([1-3]\d)\s+(1[0-2]|0?[1-9])\s*[./\-,:;·•・月♡♥☆★×xXvVuU]\s*(\d{1,3})\s*日?(?:$|[^\d])"#, "yy-M-d", .twoDigitYear),
+            // 月/日のみ（スラッシュ・「月/日」・ハート装飾表記）
+            (#"(?:^|[^\d.])(1[0-2]|0?[1-9])\s*[/／月♡♥×xXvV]\s*([12]\d|3[01]|0?[1-9])\s*日?(?:$|[^\d.])"#, "M-d", .monthDayOnly),
         ]
 
         for (pattern, formatHint, tier) in patterns where allowedTiers.contains(tier) {
@@ -368,6 +457,15 @@ extension VisionManager {
         s = s.replacingOccurrences(of: "－", with: "-")
         s = s.replacingOccurrences(of: "ー", with: "-")
         s = s.replacingOccurrences(of: "—", with: "-")
+
+        // ハートや丸記号を「0」の代わりに書いた西暦表記を補正（例: "2♡26" / "2♥25" / "2○26" / "2v26" -> "2026"）
+        if let regexHeartYear = try? NSRegularExpression(pattern: #"2\s*[♡♥❤︎○◯●〇oOdDqQvVuU@°*☆★]\s*([1-3]\d)"#) {
+            s = regexHeartYear.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "20$1")
+        }
+        // 数字に挟まれたハート・星などの装飾記号をドットに正規化（例: "11♡22" -> "11.22"）
+        if let regexHeartSep = try? NSRegularExpression(pattern: #"(?<=\d)\s*[♡♥❤︎❥☆★×*]\s*(?=\d)"#) {
+            s = regexHeartSep.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: ".")
+        }
 
         // 手書き西暦・数字の頻出誤認識補正
         // 例: DSCF0073 "20）55.11.3" / "20155.11.2" -> "2025.11.3"
