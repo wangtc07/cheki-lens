@@ -670,7 +670,7 @@ struct BatchPairingView: View {
                     updateAllSlotsOCRDate(newDate)
                 }
             )
-            .presentationDetents([.height(500), .large])
+            .presentationDetents([.height(640), .large])
             .presentationDragIndicator(.visible)
             .applyAppAppearanceAndLocale()
         }
@@ -3705,53 +3705,12 @@ private struct SlotFormatAndDateEditorSheet: View {
         _hasDate = State(initialValue: currentOCRDate != nil)
     }
 
-    private var formattedDatePreview: String {
-        guard hasDate else { return L10n.tr("無日期", "日付なし") }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy.MM.dd"
-        return formatter.string(from: pickerDate)
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    // 頂部照片摘要列
-                    HStack(spacing: 12) {
-                        Image(uiImage: frontThumbnail)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 44, height: 60)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
-                            )
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(slotSequenceTitle)
-                                .font(.subheadline.weight(.bold))
-                            HStack(spacing: 6) {
-                                Text(selectedFormat.displayName)
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(Color.accentColor, in: Capsule())
-
-                                Text(formattedDatePreview)
-                                    .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(hasDate ? .primary : .secondary)
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
+                VStack(alignment: .leading, spacing: 14) {
                     // 區塊 1：相紙規格
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label(L10n.tr("相紙", "用紙"), systemImage: "aspectratio")
                                 .font(.subheadline.weight(.bold))
@@ -3775,7 +3734,7 @@ private struct SlotFormatAndDateEditorSheet: View {
                     }
 
                     // 區塊 2：拍攝日期
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label(L10n.tr("日期", "日付"), systemImage: "calendar")
                                 .font(.subheadline.weight(.bold))
@@ -3801,7 +3760,7 @@ private struct SlotFormatAndDateEditorSheet: View {
                             }
                         }
 
-                        VStack(spacing: 10) {
+                        VStack(spacing: 6) {
                             DatePicker(
                                 L10n.tr("日期", "日付"),
                                 selection: Binding(
@@ -3832,11 +3791,14 @@ private struct SlotFormatAndDateEditorSheet: View {
                                 }
                             }
                         }
-                        .padding(12)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(L10n.tr("規格與日期", "サイズと日付"))
@@ -3867,7 +3829,7 @@ private struct SlotFormatAndDateEditorSheet: View {
             }
             .foregroundStyle(isSelected ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground))
