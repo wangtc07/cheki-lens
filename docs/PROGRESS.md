@@ -10,7 +10,7 @@
 - **最後更新時間**：2026-11-29
 - **進行中的修正**：已將 `feat/multi-device-icloud-sync` 合併至 `main`，並於 `feat/uiux` 以最小改動完成 **批次配對自動配對策略與新增成員精準套用修正**：
   1. **自動配對策略（先獨立分開、偵測到背面才合併）**：於 `StagingSlotDeckReducer.buildAutoPairedSlots` 與 `BatchPairingView` 調整自動配對模式，匯入／拍攝一開始所有相片皆先維持單張獨立分開，待背景 Vision 偵測到背面（`.likelyBack`）時才將相鄰正反面自動合併為一組雙面 Slot（無背面時不重複重建 Slot ID）。
-  2. **新增成員精準套用至點選卡片與一覽表當前相片**：為 `QuickCreateIdolSheet` 新增 `onCreatedMember` 回呼，移除 `BatchPairingView` 與 `ChekiInfoView` 透過 `onChange(of: idolMembers.count)` 取 `idolMembers.last`（可能誤抓既有成員並覆蓋全部卡片）的舊邏輯；從單張卡片選單新增成員後僅套用該新建成員至點選的那張照片，且於一覽表（`LibraryView`、`AlbumHeroDetailView`、`LibrarySearchView`）、單張檢視（`ChekiDetailView`）與資訊面板（`ChekiInfoView`）新增成員後直接套用至當前照片。
+  2. **新增成員精準套用與頂部成員選擇改為顯式套用**：為 `QuickCreateIdolSheet` 新增 `onCreatedMember` 回呼，移除 `BatchPairingView` 與 `ChekiInfoView` 透過 `onChange(of: idolMembers.count)` 取 `idolMembers.last`（可能誤抓既有成員並覆蓋全部卡片）的舊邏輯；從單張卡片選單新增成員後僅套用該新建成員至點選的那張照片，且於一覽表（`LibraryView`、`AlbumHeroDetailView`、`LibrarySearchView`）、單張檢視（`ChekiDetailView`）與資訊面板（`ChekiInfoView`）新增成員後直接套用至當前照片。另修正批次工作台頂部「成員」選擇器：選取成員時不再自動套用至全部照片，須點擊「全部套用」或「選擇套用」後才實際寫入對應卡片，且歸檔時嚴格依各卡片已套用之成員為準。
   3. **單元測試驗證**：`StagingSlotDeckReducerTests` 全數 15 項測試於 `iPhone 12 mini`（iOS 26.1）模擬器全數通過。
 - **當前所屬階段**：Phase 6.6 / UIUX 體驗優化 (`feat/uiux`)
 - **當前分支**：`feat/uiux`

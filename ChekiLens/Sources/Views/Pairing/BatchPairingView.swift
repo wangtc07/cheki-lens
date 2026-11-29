@@ -933,7 +933,6 @@ struct BatchPairingView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(ChekiMotion.toggle) {
                     selectedTargetMembers.removeAll { $0.id == member.id }
-                    defaultFallbackMember = selectedTargetMembers.first
                 }
             } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -993,7 +992,6 @@ struct BatchPairingView: View {
             onClearSelection: {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 selectedTargetMembers.removeAll()
-                defaultFallbackMember = nil
             },
             onCreateMember: {
                 quickCreateTargetSlotID = nil
@@ -2399,32 +2397,17 @@ struct BatchPairingView: View {
 
     private func selectTargetMember(_ member: IdolMember, replacingAt index: Int?) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let previousTargetIDs = Set(selectedTargetMembers.map(\.id))
         if let idx = index, selectedTargetMembers.indices.contains(idx) {
             selectedTargetMembers[idx] = member
             for i in selectedTargetMembers.indices.reversed() where i != idx && selectedTargetMembers[i].id == member.id {
                 selectedTargetMembers.remove(at: i)
             }
         } else {
-            // 多選切換：已存在則移除，尚未選擇則追加（選單不自動關閉）
+            // 多選切換：已存在則移除，尚未選擇則追加（選單不自動關閉；需點擊「全部套用」或「選擇套用」才套用至照片）
             if let existingIdx = selectedTargetMembers.firstIndex(where: { $0.id == member.id }) {
                 selectedTargetMembers.remove(at: existingIdx)
             } else {
                 selectedTargetMembers.append(member)
-            }
-        }
-        defaultFallbackMember = selectedTargetMembers.first
-        // 若未處於「選擇套用」模式，上方選擇歸檔成員時預設同步更新目前尚未單獨指定成員、或原本跟隨上方預設成員的卡片
-        if !isSelectingPhotosToApply {
-            for idx in slots.indices {
-                let currentSlotIDs = Set(slots[idx].assignedMembers.map(\.id))
-                if slots[idx].assignedMembers.isEmpty || currentSlotIDs == previousTargetIDs {
-                    slots[idx].assignedMembers = selectedTargetMembers
-                    photoMemberAssignment[slots[idx].frontPhoto.id] = selectedTargetMembers
-                    if let backID = slots[idx].backPhoto?.id {
-                        photoMemberAssignment[backID] = selectedTargetMembers
-                    }
-                }
             }
         }
     }
@@ -2483,7 +2466,6 @@ struct BatchPairingView: View {
     private func confirmApplyTargetMembersToSelectedSlots() {
         guard !selectedSlotIDsForApply.isEmpty else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        defaultFallbackMember = selectedTargetMembers.first
         withAnimation(ChekiMotion.toggle) {
             for idx in slots.indices where selectedSlotIDsForApply.contains(slots[idx].id) {
                 slots[idx].assignedMembers = selectedTargetMembers
@@ -2498,11 +2480,8 @@ struct BatchPairingView: View {
     }
 
     private func resolvedMembers(for photo: StagingChekiPhoto, slotIndex: Int) -> [IdolMember] {
-        if let existing = photoMemberAssignment[photo.id], !existing.isEmpty {
+        if let existing = photoMemberAssignment[photo.id] {
             return existing
-        }
-        if !selectedTargetMembers.isEmpty {
-            return selectedTargetMembers
         }
         return defaultFallbackMember.map { [$0] } ?? []
     }
@@ -2845,9 +2824,7 @@ struct BatchPairingView: View {
                 isDetectingBoundary: true,
                 hasCompletedBoundaryDetection: false
             )
-            let initialAssigned = !selectedTargetMembers.isEmpty
-                ? selectedTargetMembers
-                : (defaultFallbackMember.map { [$0] } ?? [])
+            let initialAssigned = defaultFallbackMember.map { [$0] } ?? []
             photoMemberAssignment[staging.id] = initialAssigned
             newlyLoaded.append(staging)
             nextSequence += 1
@@ -2872,12 +2849,8 @@ struct BatchPairingView: View {
             var nextSequence = (allPhotos.map(\.sequenceNumber).max() ?? 0) + 1
             let seeded = Self.sessionPlaceholderPhotos(incoming, members: [], startingSequence: nextSequence)
             for staging in seeded.photos {
-                let initialAssigned = !selectedTargetMembers.isEmpty
-                    ? selectedTargetMembers
-                    : (defaultFallbackMember.map { [$0] } ?? [])
-                if !initialAssigned.isEmpty {
-                    photoMemberAssignment[staging.id] = initialAssigned
-                }
+                let initialAssigned = defaultFallbackMember.map { [$0] } ?? []
+                photoMemberAssignment[staging.id] = initialAssigned
                 newlyLoaded.append(staging)
             }
             allPhotos.append(contentsOf: newlyLoaded)
@@ -3424,15 +3397,7 @@ struct BatchPairingView: View {
         for (index, slot) in slots.enumerated() {
             // 同一組拍立得的正反面賦予完全相同的秒數 (Task 3.3)
             let itemTimestamp = baseTimestamp.addingTimeInterval(TimeInterval(-index))
-            let effectiveMembers: [IdolMember] = {
-                if !slot.assignedMembers.isEmpty {
-                    return slot.assignedMembers
-                }
-                if !selectedTargetMembers.isEmpty {
-                    return selectedTargetMembers
-                }
-                return defaultFallbackMember.map { [$0] } ?? []
-            }()
+            let effectiveMembers = slot.assignedMembers
             let targetMember = effectiveMembers.first
             var concreteFormat: FilmFormat = slot.concreteFilmFormat
             let chekiFormat = Self.toChekiFilmFormat(concreteFormat)
