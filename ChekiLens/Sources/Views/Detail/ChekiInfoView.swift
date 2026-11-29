@@ -308,16 +308,13 @@ struct ChekiInfoView: View {
             }
         }
         .sheet(isPresented: $showingQuickCreateMember) {
-            QuickCreateIdolSheet()
-        }
-        .onChange(of: idolMembers.count) { oldCount, newCount in
-            if newCount > oldCount, let newest = idolMembers.last {
-                var current = item.assignedMembers(from: idolMembers)
-                if !current.contains(where: { $0.id == newest.id }) {
-                    current.append(newest)
-                    item.setAssignedMembers(current)
-                    try? modelContext.save()
-                }
+            QuickCreateIdolSheet { newMember in
+                MemberAssignmentMenuContent.assignCreatedMember(
+                    newMember,
+                    to: item,
+                    allMembers: idolMembers,
+                    modelContext: modelContext
+                )
             }
         }
         .navigationTitle(L10n.tr("資訊", "情報"))

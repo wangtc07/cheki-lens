@@ -147,6 +147,34 @@ struct MemberAssignmentMenuContent: View {
         syncToPhotosIfNeeded()
     }
 
+    @MainActor
+    static func assignCreatedMember(
+        _ member: IdolMember,
+        to item: ChekiItem,
+        allMembers: [IdolMember],
+        modelContext: ModelContext
+    ) {
+        guard !item.isDeleted, item.modelContext != nil else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let validMembers = allMembers.filter { !$0.isDeleted && $0.modelContext != nil }
+        var current = item.assignedMembers(from: validMembers)
+        if !current.contains(where: { $0.id == member.id }) {
+            current.append(member)
+            item.setAssignedMembers(current)
+            try? modelContext.save()
+        }
+        let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
+        if autoSync {
+            Task { @MainActor in
+                await PhotoLibraryManager.shared.syncItemsToSystemPhotoLibrary(
+                    [item],
+                    modelContext: modelContext,
+                    onlyAlbumAndDateIfAlreadySynced: false
+                )
+            }
+        }
+    }
+
     private func syncToPhotosIfNeeded() {
         let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
         if autoSync {

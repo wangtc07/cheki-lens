@@ -15,6 +15,64 @@ struct StagingSlotDeckReducer {
         return photos
     }
 
+    /// 自動配對演算法：
+    /// - 一開始（尚未偵測到背面，例如 `.analyzing` 或 `.likelyFront`）每張照片皆維持單張獨立分開。
+    /// - 只有當相鄰兩張之其中一張被偵測為背面 (`.likelyBack`)、另一張非背面時，才自動合併為一組正反雙面 Slot（背面固定放於 `backPhoto`）。
+    static func buildAutoPairedSlots(
+        from orderedPhotos: [StagingChekiPhoto],
+        resolveMembers: (StagingChekiPhoto, Int) -> [IdolMember]
+    ) -> [ChekiPairingSlot] {
+        var newSlots: [ChekiPairingSlot] = []
+        var idx = 0
+        var pairIdx = 0
+        while idx < orderedPhotos.count {
+            let first = orderedPhotos[idx]
+            if idx + 1 < orderedPhotos.count {
+                let second = orderedPhotos[idx + 1]
+                if first.detectedSide != .likelyBack && second.detectedSide == .likelyBack {
+                    let members = resolveMembers(first, pairIdx)
+                    newSlots.append(
+                        ChekiPairingSlot(
+                            id: UUID(),
+                            frontPhoto: first,
+                            backPhoto: second,
+                            assignedMembers: members
+                        )
+                    )
+                    idx += 2
+                    pairIdx += 1
+                    continue
+                } else if first.detectedSide == .likelyBack && second.detectedSide == .likelyFront {
+                    let members = resolveMembers(second, pairIdx)
+                    newSlots.append(
+                        ChekiPairingSlot(
+                            id: UUID(),
+                            frontPhoto: second,
+                            backPhoto: first,
+                            assignedMembers: members
+                        )
+                    )
+                    idx += 2
+                    pairIdx += 1
+                    continue
+                }
+            }
+
+            let members = resolveMembers(first, pairIdx)
+            newSlots.append(
+                ChekiPairingSlot(
+                    id: UUID(),
+                    frontPhoto: first,
+                    backPhoto: nil,
+                    assignedMembers: members
+                )
+            )
+            idx += 1
+            pairIdx += 1
+        }
+        return newSlots
+    }
+
     static func pairSlots(
         frontSlotID: UUID,
         backSlotID: UUID,

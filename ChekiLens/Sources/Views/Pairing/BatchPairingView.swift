@@ -319,6 +319,8 @@ struct BatchPairingView: View {
     @State private var defaultFallbackMember: IdolMember? = nil
     @State private var selectedFilmFormat: FilmFormat = .auto
     @State private var showingQuickCreateMemberSheet: Bool = false
+    /// 若從單張照片卡片下方的成員選單（或長按選單）點選「新增成員」，記錄該目標 Slot ID，新增完成後只套用至該張卡片（不改動其他卡片）
+    @State private var quickCreateTargetSlotID: UUID? = nil
     /// 點選照片格右上角的「相紙規格 / 判斷日期」時彈出的單張規格與日期修改面板目標 Slot ID
     @State private var editingSlotForFormatAndDateID: UUID? = nil
 
@@ -574,8 +576,20 @@ struct BatchPairingView: View {
                     batchProgressOverlay
                 }
             }
-            .sheet(isPresented: $showingQuickCreateMemberSheet) {
-                QuickCreateIdolSheet()
+            .sheet(
+                isPresented: $showingQuickCreateMemberSheet,
+                onDismiss: {
+                    quickCreateTargetSlotID = nil
+                }
+            ) {
+                QuickCreateIdolSheet { newMember in
+                    if let targetSlotID = quickCreateTargetSlotID {
+                        setMembers([newMember], forSlotID: targetSlotID)
+                    } else {
+                        selectTargetMember(newMember, replacingAt: nil)
+                    }
+                    quickCreateTargetSlotID = nil
+                }
             }
             .sheet(
                 isPresented: Binding(
@@ -584,12 +598,6 @@ struct BatchPairingView: View {
                 )
             ) {
                 formatAndDateEditorSheetContent
-            }
-            .onChange(of: idolMembers.count) { oldCount, newCount in
-                // 當使用者透過「新增成員」建立新成員後，自動將最新建立的成員選為目標相簿並同步更新卡片歸檔成員
-                if newCount > oldCount, let newestMember = idolMembers.last {
-                    selectTargetMember(newestMember, replacingAt: nil)
-                }
             }
             .task(id: initialSessionPhotos.map(\.id)) {
                 if !hasInitialized {
@@ -988,6 +996,7 @@ struct BatchPairingView: View {
                 defaultFallbackMember = nil
             },
             onCreateMember: {
+                quickCreateTargetSlotID = nil
                 showingQuickCreateMemberSheet = true
             }
         )
@@ -1439,6 +1448,7 @@ struct BatchPairingView: View {
                     setMembers([], forSlotID: slot.id)
                 },
                 onCreateMember: {
+                    quickCreateTargetSlotID = slot.id
                     showingQuickCreateMemberSheet = true
                 }
             )
@@ -1551,6 +1561,7 @@ struct BatchPairingView: View {
                     setMembers([], forSlotID: slot.id)
                 },
                 onCreateMember: {
+                    quickCreateTargetSlotID = slot.id
                     showingQuickCreateMemberSheet = true
                 }
             )
@@ -2536,37 +2547,9 @@ struct BatchPairingView: View {
             }
 
         case .autoPair:
-            var newSlots: [ChekiPairingSlot] = []
-            var idx = 0
-            var pairIdx = 0
-            while idx < orderedPhotos.count {
-                let first = orderedPhotos[idx]
-                let members = resolvedMembers(for: first, slotIndex: pairIdx)
-                if idx + 1 < orderedPhotos.count {
-                    let second = orderedPhotos[idx + 1]
-                    newSlots.append(
-                        ChekiPairingSlot(
-                            id: UUID(),
-                            frontPhoto: first,
-                            backPhoto: second,
-                            assignedMembers: members
-                        )
-                    )
-                    idx += 2
-                } else {
-                    newSlots.append(
-                        ChekiPairingSlot(
-                            id: UUID(),
-                            frontPhoto: first,
-                            backPhoto: nil,
-                            assignedMembers: members
-                        )
-                    )
-                    idx += 1
-                }
-                pairIdx += 1
+            slots = StagingSlotDeckReducer.buildAutoPairedSlots(from: orderedPhotos) { photo, pairIdx in
+                resolvedMembers(for: photo, slotIndex: pairIdx)
             }
-            slots = newSlots
 
         case .manualPair:
             if slots.isEmpty {
@@ -2936,27 +2919,14 @@ struct BatchPairingView: View {
         return (staged, assignments)
     }
 
-    /// 頁面第一幀就用自動配對排出占位卡片，不必等 `.task`。
+    /// 頁面第一幀先以獨立單張排出占位卡片，待背景 Vision 偵測到背面時再自動合併。
     private static func autoPairedSlots(
         from photos: [StagingChekiPhoto],
         members: [IdolMember]
     ) -> [ChekiPairingSlot] {
-        var newSlots: [ChekiPairingSlot] = []
-        var index = 0
-        while index < photos.count {
-            let first = photos[index]
-            let back = index + 1 < photos.count ? photos[index + 1] : nil
-            newSlots.append(
-                ChekiPairingSlot(
-                    id: UUID(),
-                    frontPhoto: first,
-                    backPhoto: back,
-                    assignedMembers: members
-                )
-            )
-            index += back == nil ? 1 : 2
+        StagingSlotDeckReducer.buildAutoPairedSlots(from: photos) { _, _ in
+            members
         }
-        return newSlots
     }
 
     @MainActor
@@ -3351,6 +3321,12 @@ struct BatchPairingView: View {
             if slots[i].backPhoto?.id == id {
                 slots[i].backPhoto?.detectedSide = side
                 slots[i].backPhoto?.detectionNote = note
+            }
+        }
+        if pairingMode == .autoPair,
+           allPhotos.contains(where: { $0.detectedSide == .likelyBack }) {
+            withAnimation(ChekiMotion.toggle) {
+                applyPairingMode(.autoPair)
             }
         }
     }

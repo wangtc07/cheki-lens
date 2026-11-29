@@ -7,15 +7,15 @@
 
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
-- **最後更新時間**：2026-11-10
-- **進行中的修正**：於 `feat/multi-device-icloud-sync` 完成 **Phase 7（Task 7.5.2、Task 7.6.1、Task 7.6.2）**：
-  1. **Task 7.5.2（繁中／日文雙語補齊與 iPad / 多裝置佈局適配）**：補齊 `InfoPlist.xcstrings`（相機／相簿權限說明繁中・日・英本地化）、服務層與誤差訊息雙語化、`ChekiDetailLayout.usesCompactLandscapeChrome(for:)`（避免 iPad 橫向誤觸窄版 chrome）、`ChekiDetailView.shareCurrentItem()` iPad `UIPopoverPresentationController` 錨點防閃退、`BatchPairingLayout` 響應式欄數（3/4 欄）、`StagingImportShelfView` 4 欄、`OnboardingView` iPad 可讀寬度置中、`LibraryView` 巢狀選單收斂解決 iPad Popover 超出視窗問題。
-  2. **Task 7.6.1（雙模擬器全量測試與 UI 回歸驗證）**：於 `iPhone 18 Pro` 與 `iPad Pro 13-inch (M5)` 雙模擬器分別通過 `ChekiLensTests` 161/161 單元測試；UI 回歸測試於 `iPhone 18 Pro` 通過 5/5、`iPad Pro 13-inch (M5)` 通過 4/4，並完成 UI §10 規範稽核與截圖目視檢查。
-  3. **Task 7.6.2（CloudKit 多裝置同步阻斷修復與實機部署聯調）**：修復 `IdolGroup.members` / `IdolMember.chekiItems` Optional 關聯、`ChekiLens/Info.plist` `UIBackgroundModes = [remote-notification]`、`ChekiLensApp.init()` 先於 `ModelContainerProvider.live` 初始化 `CloudKitSyncManager.shared`、以及真實 Mirroring 事件監聽；建置 `generic/platform=iOS` 驗證 entitlements（`aps-environment = development`、`iCloud.wangtc07.ChekiLens`、`CloudKit`）並部署啟動於已連線的 `iPhone 12 mini`（iOS 26.6.2）與 `iPad (6th gen)`（iPadOS 17.7.11）。
-- **當前所屬階段**：Phase 7 — 多裝置 iCloud 同步與最近刪除相冊 (Multi-Device iCloud Sync)（已完成）
-- **當前分支**：`feat/multi-device-icloud-sync`
-- **最新穩定 Git Commit**：將隨本次結案同步更新於 `feat/multi-device-icloud-sync`
-- **下一動執行指示**：確認雙實機於同一 Apple ID + Pro 已解鎖（需重啟一次以掛載 `.automatic` 容器）下完成實體跨裝置照片同步驗收後，可評估合併 `feat/multi-device-icloud-sync` 至 `main`，並接續剩餘的 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
+- **最後更新時間**：2026-11-29
+- **進行中的修正**：已將 `feat/multi-device-icloud-sync` 合併至 `main`，並於 `feat/uiux` 以最小改動完成 **批次配對自動配對策略與新增成員精準套用修正**：
+  1. **自動配對策略（先獨立分開、偵測到背面才合併）**：於 `StagingSlotDeckReducer.buildAutoPairedSlots` 與 `BatchPairingView` 調整自動配對模式，匯入／拍攝一開始所有相片皆先維持單張獨立分開，待背景 Vision 偵測到背面（`.likelyBack`）時才將相鄰正反面自動合併為一組雙面 Slot（無背面時不重複重建 Slot ID）。
+  2. **新增成員精準套用至點選卡片與一覽表當前相片**：為 `QuickCreateIdolSheet` 新增 `onCreatedMember` 回呼，移除 `BatchPairingView` 與 `ChekiInfoView` 透過 `onChange(of: idolMembers.count)` 取 `idolMembers.last`（可能誤抓既有成員並覆蓋全部卡片）的舊邏輯；從單張卡片選單新增成員後僅套用該新建成員至點選的那張照片，且於一覽表（`LibraryView`、`AlbumHeroDetailView`、`LibrarySearchView`）、單張檢視（`ChekiDetailView`）與資訊面板（`ChekiInfoView`）新增成員後直接套用至當前照片。
+  3. **單元測試驗證**：`StagingSlotDeckReducerTests` 全數 15 項測試於 `iPhone 12 mini`（iOS 26.1）模擬器全數通過。
+- **當前所屬階段**：Phase 6.6 / UIUX 體驗優化 (`feat/uiux`)
+- **當前分支**：`feat/uiux`
+- **最新穩定 Git Commit**：將隨本次提交更新於 `feat/uiux`
+- **下一動執行指示**：確認實機安裝後版面與兩項修正皆正常，再持續於 `feat/uiux` 進行 UI/UX 優化或接續 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
 
 ---
 

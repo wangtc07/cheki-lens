@@ -93,6 +93,7 @@ struct LibraryView: View {
     @State private var showingRecentlyDeleted: Bool = false
 
     @State private var showingQuickCreateSheet: Bool = false
+    @State private var quickCreateTargetItem: ChekiItem? = nil
     @State private var showingSettingsSheet: Bool = false
     @State private var showingSystemAlbumBatchImport: Bool = false
     @State private var showingCameraScanner: Bool = false
@@ -263,8 +264,23 @@ struct LibraryView: View {
                         : L10n.tr("將移至「最近刪除」（保留 30 天）", "「最近削除した項目」に移動します（30日間保持）")
                 )
             }
-            .sheet(isPresented: $showingQuickCreateSheet) {
-                QuickCreateIdolSheet()
+            .sheet(
+                isPresented: $showingQuickCreateSheet,
+                onDismiss: {
+                    quickCreateTargetItem = nil
+                }
+            ) {
+                QuickCreateIdolSheet { newMember in
+                    if let targetItem = quickCreateTargetItem {
+                        MemberAssignmentMenuContent.assignCreatedMember(
+                            newMember,
+                            to: targetItem,
+                            allMembers: idolMembers,
+                            modelContext: modelContext
+                        )
+                    }
+                    quickCreateTargetItem = nil
+                }
             }
             .fullScreenCover(isPresented: $showingSystemAlbumBatchImport) {
                 SystemAlbumBatchImportFlowSheet()
@@ -629,7 +645,10 @@ struct LibraryView: View {
             .accessibilityIdentifier(ChromeID.libraryPhoto)
             .contextMenu {
                 Menu {
-                    MemberAssignmentMenuContent(item: item) { showingQuickCreateSheet = true }
+                    MemberAssignmentMenuContent(item: item) {
+                        quickCreateTargetItem = item
+                        showingQuickCreateSheet = true
+                    }
                 } label: {
                     Label(L10n.tr("成員", "メンバー"), systemImage: "person.crop.circle")
                 }
@@ -3379,6 +3398,7 @@ struct AlbumHeroDetailView: View {
     @State private var pinchBaselineColumnCount: Int? = nil
     @State private var livePinchScale: CGFloat = 1.0
     @State private var showingQuickCreateMember: Bool = false
+    @State private var quickCreateTargetItem: ChekiItem? = nil
     @State private var showingInAppPhotoPickerSheet: Bool = false
 
     private var validAllChekiItems: [ChekiItem] {
@@ -3525,8 +3545,23 @@ struct AlbumHeroDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingQuickCreateMember) {
-            QuickCreateIdolSheet()
+        .sheet(
+            isPresented: $showingQuickCreateMember,
+            onDismiss: {
+                quickCreateTargetItem = nil
+            }
+        ) {
+            QuickCreateIdolSheet { newMember in
+                if let targetItem = quickCreateTargetItem {
+                    MemberAssignmentMenuContent.assignCreatedMember(
+                        newMember,
+                        to: targetItem,
+                        allMembers: idolMembers,
+                        modelContext: modelContext
+                    )
+                }
+                quickCreateTargetItem = nil
+            }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar((isSelectionMode || chromeState.shouldHideMainTabBar) ? .hidden : .visible, for: .tabBar)
@@ -3973,7 +4008,10 @@ struct AlbumHeroDetailView: View {
             .buttonStyle(.plain)
             .contextMenu {
                 Menu {
-                    MemberAssignmentMenuContent(item: item) { showingQuickCreateMember = true }
+                    MemberAssignmentMenuContent(item: item) {
+                        quickCreateTargetItem = item
+                        showingQuickCreateMember = true
+                    }
                 } label: {
                     Label(L10n.tr("成員", "メンバー"), systemImage: "person.crop.circle")
                 }
@@ -4595,6 +4633,7 @@ struct LibrarySearchView: View {
     @State private var searchText: String = ""
     @State private var showingSettingsSheet: Bool = false
     @State private var showingQuickCreateSheet: Bool = false
+    @State private var quickCreateTargetItem: ChekiItem? = nil
     @State private var inAppBacksideTargetItem: ChekiItem? = nil
     @State private var photosBacksideTargetItem: ChekiItem? = nil
     @State private var isShowingPhotosBacksidePicker: Bool = false
@@ -4749,8 +4788,23 @@ struct LibrarySearchView: View {
             .sheet(isPresented: $showingSettingsSheet) {
                 SettingsView()
             }
-            .sheet(isPresented: $showingQuickCreateSheet) {
-                QuickCreateIdolSheet()
+            .sheet(
+                isPresented: $showingQuickCreateSheet,
+                onDismiss: {
+                    quickCreateTargetItem = nil
+                }
+            ) {
+                QuickCreateIdolSheet { newMember in
+                    if let targetItem = quickCreateTargetItem {
+                        MemberAssignmentMenuContent.assignCreatedMember(
+                            newMember,
+                            to: targetItem,
+                            allMembers: idolMembers,
+                            modelContext: modelContext
+                        )
+                    }
+                    quickCreateTargetItem = nil
+                }
             }
             .chekiBacksidePickerModals(
                 inAppTargetItem: $inAppBacksideTargetItem,
@@ -4788,7 +4842,10 @@ struct LibrarySearchView: View {
         .buttonStyle(.plain)
         .contextMenu {
             Menu {
-                MemberAssignmentMenuContent(item: item) { showingQuickCreateSheet = true }
+                MemberAssignmentMenuContent(item: item) {
+                    quickCreateTargetItem = item
+                    showingQuickCreateSheet = true
+                }
             } label: {
                 Label(L10n.tr("成員", "メンバー"), systemImage: "person.crop.circle")
             }
@@ -4828,9 +4885,14 @@ struct QuickCreateIdolSheet: View {
     @State private var stageName: String = ""
     @State private var groupName: String
     @State private var tagsText: String = ""
+    let onCreatedMember: ((IdolMember) -> Void)?
 
-    init(defaultGroupName: String = "") {
+    init(
+        defaultGroupName: String = "",
+        onCreatedMember: ((IdolMember) -> Void)? = nil
+    ) {
         _groupName = State(initialValue: defaultGroupName)
+        self.onCreatedMember = onCreatedMember
     }
 
     var body: some View {
@@ -4892,6 +4954,7 @@ struct QuickCreateIdolSheet: View {
             }
         }
 
+        var createdMember: IdolMember? = nil
         if !trimmedMember.isEmpty {
             let parsedTags = tagsText
                 .split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "、" })
@@ -4905,9 +4968,13 @@ struct QuickCreateIdolSheet: View {
                 group: targetGroup
             )
             modelContext.insert(newMember)
+            createdMember = newMember
         }
 
         try? modelContext.save()
+        if let createdMember {
+            onCreatedMember?(createdMember)
+        }
     }
 }
 

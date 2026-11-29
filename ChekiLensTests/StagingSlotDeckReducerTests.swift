@@ -6,7 +6,11 @@ import UIKit
 @MainActor
 final class StagingSlotDeckReducerTests: XCTestCase {
 
-    private func makeTestPhoto(id: UUID = UUID(), seq: Int) -> StagingChekiPhoto {
+    private func makeTestPhoto(
+        id: UUID = UUID(),
+        seq: Int,
+        side: DetectedPhotoSide = .likelyFront
+    ) -> StagingChekiPhoto {
         let size = CGSize(width: 10, height: 10)
         let renderer = UIGraphicsImageRenderer(size: size)
         let img = renderer.image { ctx in
@@ -20,9 +24,96 @@ final class StagingSlotDeckReducerTests: XCTestCase {
             title: "Photo #\(seq)",
             imageData: data,
             uiImage: img,
-            detectedSide: .likelyFront,
+            detectedSide: side,
             detectionNote: "Test"
         )
+    }
+
+    func testBuildAutoPairedSlots_StartsSeparateUntilBacksideDetected() {
+        let analyzing1 = makeTestPhoto(seq: 1, side: .analyzing)
+        let analyzing2 = makeTestPhoto(seq: 2, side: .analyzing)
+        let analyzing3 = makeTestPhoto(seq: 3, side: .analyzing)
+        let initialSlots = StagingSlotDeckReducer.buildAutoPairedSlots(
+            from: [analyzing1, analyzing2, analyzing3],
+            resolveMembers: { _, _ in [] }
+        )
+        XCTAssertEqual(initialSlots.count, 3)
+        XCTAssertTrue(initialSlots.allSatisfy { !$0.isPaired })
+
+        let front1 = makeTestPhoto(seq: 1, side: .likelyFront)
+        let front2 = makeTestPhoto(seq: 2, side: .likelyFront)
+        let front3 = makeTestPhoto(seq: 3, side: .likelyFront)
+        let allFrontSlots = StagingSlotDeckReducer.buildAutoPairedSlots(
+            from: [front1, front2, front3],
+            resolveMembers: { _, _ in [] }
+        )
+        XCTAssertEqual(allFrontSlots.count, 3)
+        XCTAssertTrue(allFrontSlots.allSatisfy { !$0.isPaired })
+
+        let back2 = makeTestPhoto(seq: 2, side: .likelyBack)
+        let pairedSlots = StagingSlotDeckReducer.buildAutoPairedSlots(
+            from: [front1, back2, front3],
+            resolveMembers: { _, _ in [] }
+        )
+        XCTAssertEqual(pairedSlots.count, 2)
+        XCTAssertTrue(pairedSlots[0].isPaired)
+        XCTAssertEqual(pairedSlots[0].frontPhoto.id, front1.id)
+        XCTAssertEqual(pairedSlots[0].backPhoto?.id, back2.id)
+        XCTAssertFalse(pairedSlots[1].isPaired)
+        XCTAssertEqual(pairedSlots[1].frontPhoto.id, front3.id)
+
+        let back1 = makeTestPhoto(seq: 1, side: .likelyBack)
+        let front2AfterBack = makeTestPhoto(seq: 2, side: .likelyFront)
+        let reversedAutoSlots = StagingSlotDeckReducer.buildAutoPairedSlots(
+            from: [back1, front2AfterBack],
+            resolveMembers: { _, _ in [] }
+        )
+        XCTAssertEqual(reversedAutoSlots.count, 1)
+        XCTAssertTrue(reversedAutoSlots[0].isPaired)
+        XCTAssertEqual(reversedAutoSlots[0].frontPhoto.id, front2AfterBack.id)
+        XCTAssertEqual(reversedAutoSlots[0].backPhoto?.id, back1.id)
+    }
+
+    func testAssignCreatedMember_DirectlyAssignsNewMemberToTargetItemOnly() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(
+            for: ChekiItem.self, IdolGroup.self, IdolMember.self, ChekiMemo.self,
+            configurations: config
+        )
+        let context = container.mainContext
+
+        let group = IdolGroup(name: "日向坂46", sortOrder: 0)
+        let existingMember = IdolMember(stageName: "河田陽菜", sortOrder: 0, group: group)
+        let newMember = IdolMember(stageName: "正源司陽子", sortOrder: 1, group: group)
+        context.insert(group)
+        context.insert(existingMember)
+        context.insert(newMember)
+
+        let item1 = ChekiItem(frontImageData: Data([0x01]), assignedMembers: [existingMember])
+        let item2 = ChekiItem(frontImageData: Data([0x02]), assignedMembers: [existingMember])
+        context.insert(item1)
+        context.insert(item2)
+        try context.save()
+
+        let previousAutoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary")
+        UserDefaults.standard.set(false, forKey: "autoSyncToPhotosLibrary")
+        defer {
+            if let previousAutoSync {
+                UserDefaults.standard.set(previousAutoSync, forKey: "autoSyncToPhotosLibrary")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "autoSyncToPhotosLibrary")
+            }
+        }
+
+        MemberAssignmentMenuContent.assignCreatedMember(
+            newMember,
+            to: item1,
+            allMembers: [existingMember, newMember],
+            modelContext: context
+        )
+
+        XCTAssertEqual(Set(item1.assignedMemberIDs), Set([existingMember.id, newMember.id]))
+        XCTAssertEqual(Set(item2.assignedMemberIDs), Set([existingMember.id]))
     }
 
     func testExtractOrderedPhotos_EmptySlots_ReturnsEmpty() {

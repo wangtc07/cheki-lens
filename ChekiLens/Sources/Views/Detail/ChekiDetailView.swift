@@ -352,7 +352,16 @@ struct ChekiDetailView: View {
             Task { await synthesizeModeBSecondAnglePhoto(from: newPickerItem) }
         }
         .sheet(isPresented: $showingQuickCreateMember) {
-            QuickCreateIdolSheet()
+            QuickCreateIdolSheet { newMember in
+                if let activeItem = currentItemOpt {
+                    MemberAssignmentMenuContent.assignCreatedMember(
+                        newMember,
+                        to: activeItem,
+                        allMembers: idolMembers,
+                        modelContext: modelContext
+                    )
+                }
+            }
         }
         .sheet(isPresented: $showingInfoSheet, onDismiss: {
             if let activeItem = currentItemOpt {
