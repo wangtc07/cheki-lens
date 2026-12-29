@@ -151,8 +151,10 @@ final class ChekiLensUITests: XCTestCase {
         XCTAssertTrue(workbenchPhoto.waitForExistence(timeout: 4))
         workbenchPhoto.tap()
 
-        let previewClose = app.buttons["chrome.preview.close"]
-        XCTAssertTrue(previewClose.waitForExistence(timeout: 6), "沒有打開單張預覽。\(app.debugDescription)")
+        let previewConfirm = app.buttons["chrome.preview.confirm"]
+        XCTAssertTrue(previewConfirm.waitForExistence(timeout: 6), "沒有打開單張預覽。\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["chrome.preview.close"].exists, "放大頁不應再有右上關閉鈕")
+        XCTAssertFalse(app.buttons["chrome.preview.delete"].exists, "放大頁不應再有刪除鈕")
         let crop = app.buttons["chrome.preview.crop"]
         let rotate = app.buttons["chrome.preview.rotate"]
         let date = app.buttons["chrome.preview.date"]
@@ -160,11 +162,13 @@ final class ChekiLensUITests: XCTestCase {
         XCTAssertTrue(rotate.waitForExistence(timeout: 2))
         XCTAssertTrue(date.waitForExistence(timeout: 2))
 
-        XCTAssertEqual(previewClose.frame.width, 44, accuracy: 1, "關閉鈕 \(previewClose.frame)")
-        XCTAssertEqual(previewClose.frame.height, 44, accuracy: 1, "關閉鈕 \(previewClose.frame)")
+        XCTAssertEqual(previewConfirm.frame.width, 44, accuracy: 1, "確認鈕 \(previewConfirm.frame)")
+        XCTAssertEqual(previewConfirm.frame.height, 44, accuracy: 1, "確認鈕 \(previewConfirm.frame)")
         assertCircleFramesMatch(crop, rotate, expectedSide: 44)
-        XCTAssertEqual(date.frame.height, 44, accuracy: 1, "日期膠囊應與圓鈕同高 \(date.frame)")
+        assertCircleFramesMatch(rotate, previewConfirm, expectedSide: 44)
+        XCTAssertEqual(date.frame.height, 44, accuracy: 1, "日期圓鈕應與其他圓鈕同高 \(date.frame)")
         XCTAssertEqual(crop.frame.midY, date.frame.midY, accuracy: 1, "底部按鈕應同一水平線 crop \(crop.frame) date \(date.frame)")
+        XCTAssertEqual(previewConfirm.frame.midY, crop.frame.midY, accuracy: 1, "確認鈕應與裁切同一水平線 confirm \(previewConfirm.frame) crop \(crop.frame)")
         saveAuditScreenshot(app, name: "task_6_6_3_preview")
 
         crop.tap()

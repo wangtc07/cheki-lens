@@ -1672,6 +1672,23 @@ struct BatchPairingView: View {
         }
     }
 
+    /// 確認這張照片目前的裁切、旋轉、規格與日期，並回到工作台。
+    /// 這些修改在放大頁操作當下已寫入工作台；若旋轉仍在進行，等寫回完成再返回。
+    private func confirmMagnifiedPreviewEdits() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task { @MainActor in
+            while isRotatingStagingPhoto || pendingStagingQuarterTurnsByPhotoID.values.contains(where: { $0 > 0 }) {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+            withAnimation(ChekiMotion.small) {
+                previewingSlotID = nil
+                previewZoomScale = 1.0
+                previewPinchScale = 1.0
+                previewDragOffset = 0
+            }
+        }
+    }
+
     @ViewBuilder
     private var magnifiedPreviewOverlayContent: some View {
         if let slotID = previewingSlotID,
@@ -1802,19 +1819,6 @@ struct BatchPairingView: View {
                         }
                         .buttonStyle(.plain)
                         .fixedSize(horizontal: true, vertical: false)
-
-                        // 右上角關閉預覽按鈕
-                        Button {
-                            dismissMagnifiedPreview()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: ChromeMetrics.iconPointSize, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .liquidGlassCircle(size: ChromeMetrics.circle, ink: .white, fallbackStroke: .white)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L10n.tr("關閉", "閉じる"))
-                        .accessibilityIdentifier("chrome.preview.close")
                     }
                     .padding(.horizontal, ChromeMetrics.edgeHorizontal)
                     .padding(.top, 8)
@@ -1867,7 +1871,7 @@ struct BatchPairingView: View {
                             dismissMagnifiedPreview()
                         }
 
-                    // 底部操作列：手動調整邊界（僅留 Icon）＋「規格與日期」按鈕
+                    // 底部操作列：裁切、旋轉、規格與日期、確認套用
                     HStack(spacing: 12) {
                         Button {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -1911,21 +1915,16 @@ struct BatchPairingView: View {
                         .accessibilityIdentifier("chrome.preview.date")
 
                         Button {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            let idToRemove = slot.id
-                            dismissMagnifiedPreview()
-                            withAnimation(ChekiMotion.toggle) {
-                                removeSlot(id: idToRemove)
-                            }
+                            confirmMagnifiedPreviewEdits()
                         } label: {
-                            Image(systemName: "trash")
+                            Image(systemName: "checkmark")
                                 .font(.system(size: ChromeMetrics.iconPointSize, weight: .semibold))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(.white)
                                 .liquidGlassCircle(size: ChromeMetrics.circle, ink: .white, fallbackStroke: .white)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(L10n.tr("排除相片", "写真を除外"))
-                        .accessibilityIdentifier("chrome.preview.delete")
+                        .accessibilityLabel(L10n.tr("確認套用", "変更を適用"))
+                        .accessibilityIdentifier("chrome.preview.confirm")
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 18)
