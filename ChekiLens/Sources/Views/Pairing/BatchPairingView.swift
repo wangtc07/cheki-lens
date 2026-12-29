@@ -343,6 +343,8 @@ struct BatchPairingView: View {
     @State private var isLoadingPhotos: Bool = false
     @State private var isAnalyzingSides: Bool = false
     @State private var isProcessingBatch: Bool = false
+    @State private var isRotatingStagingPhoto: Bool = false
+    @State private var pendingStagingQuarterTurnsByPhotoID: [UUID: Int] = [:]
     @State private var processedCount: Int = 0
     @State private var totalToProcess: Int = 0
     @State private var hasInitialized: Bool = false
@@ -2663,34 +2665,103 @@ struct BatchPairingView: View {
 
     /// 把目前這張的原圖與裁切結果一起逆時針轉 90°，直式被存成橫式時可直接轉正。
     private func rotateStagingPhotoQuarterTurn(photoID: UUID) {
-        func rotate(_ photo: inout StagingChekiPhoto) {
-            let rotatedSource = photo.uiImage.rotatedQuarterTurnCounterClockwise()
-            if let data = rotatedSource.jpegData(compressionQuality: 0.92) {
-                photo.uiImage = rotatedSource
-                photo.imageData = data
+        pendingStagingQuarterTurnsByPhotoID[photoID, default: 0] += 1
+        guard !isRotatingStagingPhoto else { return }
+        Task { await drainStagingRotationQueue() }
+    }
+
+    @MainActor
+    private func drainStagingRotationQueue() async {
+        isRotatingStagingPhoto = true
+        defer { isRotatingStagingPhoto = false }
+
+        while let photoID = pendingStagingQuarterTurnsByPhotoID.first(where: { $0.value > 0 })?.key {
+            let turns = pendingStagingQuarterTurnsByPhotoID[photoID, default: 0]
+            pendingStagingQuarterTurnsByPhotoID[photoID] = 0
+            guard let sourcePhoto = stagingPhoto(withID: photoID) else { continue }
+
+            let rotatedPayload = await Task.detached(priority: .userInitiated) {
+                autoreleasepool { () -> (UIImage, Data?, UIImage?, Data?, String?) in
+                    let rotatedSource = sourcePhoto.uiImage.rotatedQuarterTurnsCounterClockwise(turns)
+                    let sourceJPEG = rotatedSource.jpegDataForRotationStorage()
+                    let reloadedSource = sourceJPEG.flatMap(UIImage.init(data:)) ?? rotatedSource
+
+                    var rotatedCrop: UIImage?
+                    var cropJPEG: Data?
+                    if let cropped = sourcePhoto.croppedUIImage {
+                        let crop = cropped.rotatedQuarterTurnsCounterClockwise(turns)
+                        cropJPEG = crop.jpegDataForRotationStorage()
+                        rotatedCrop = cropJPEG.flatMap(UIImage.init(data:)) ?? crop
+                    }
+
+                    var cornersJSON = sourcePhoto.normalizedCornersJSON
+                    if let corners = ChekiItem.decodeNormalizedCorners(from: sourcePhoto.normalizedCornersJSON),
+                       corners.count == 4 {
+                        var next = corners
+                        let normalizedTurns = ((turns % 4) + 4) % 4
+                        for _ in 0..<normalizedTurns {
+                            next = VisionManager.orderPoints(ChekiCornerRotation.rotatedCounterClockwise(next))
+                        }
+                        cornersJSON = ChekiItem.encodeNormalizedCorners(next)
+                    }
+                    return (reloadedSource, sourceJPEG, rotatedCrop, cropJPEG, cornersJSON)
+                }
+            }.value
+
+            applyRotatedStagingPhoto(
+                photoID: photoID,
+                sourceImage: rotatedPayload.0,
+                sourceData: rotatedPayload.1,
+                croppedImage: rotatedPayload.2,
+                croppedData: rotatedPayload.3,
+                cornersJSON: rotatedPayload.4
+            )
+        }
+    }
+
+    private func stagingPhoto(withID photoID: UUID) -> StagingChekiPhoto? {
+        if let photo = allPhotos.first(where: { $0.id == photoID }) {
+            return photo
+        }
+        for slot in slots {
+            if slot.frontPhoto.id == photoID { return slot.frontPhoto }
+            if slot.backPhoto?.id == photoID { return slot.backPhoto }
+        }
+        return nil
+    }
+
+    private func applyRotatedStagingPhoto(
+        photoID: UUID,
+        sourceImage: UIImage,
+        sourceData: Data?,
+        croppedImage: UIImage?,
+        croppedData: Data?,
+        cornersJSON: String?
+    ) {
+        func apply(_ photo: inout StagingChekiPhoto) {
+            photo.uiImage = sourceImage
+            if let sourceData {
+                photo.imageData = sourceData
             }
-            if let cropped = photo.croppedUIImage {
-                let rotatedCrop = cropped.rotatedQuarterTurnCounterClockwise()
-                photo.croppedUIImage = rotatedCrop
-                photo.croppedImageData = rotatedCrop.jpegData(compressionQuality: 0.92)
+            if let croppedImage {
+                photo.croppedUIImage = croppedImage
+                photo.croppedImageData = croppedData
             }
-            if let corners = ChekiItem.decodeNormalizedCorners(from: photo.normalizedCornersJSON),
-               corners.count == 4 {
-                let rotated = corners.map { CGPoint(x: $0.y, y: 1.0 - $0.x) }
-                photo.normalizedCornersJSON = ChekiItem.encodeNormalizedCorners(VisionManager.orderPoints(rotated))
+            if let cornersJSON {
+                photo.normalizedCornersJSON = cornersJSON
             }
             photo.contentRevision += 1
         }
 
         if let idx = allPhotos.firstIndex(where: { $0.id == photoID }) {
-            rotate(&allPhotos[idx])
+            apply(&allPhotos[idx])
         }
         for i in slots.indices {
             if slots[i].frontPhoto.id == photoID {
-                rotate(&slots[i].frontPhoto)
+                apply(&slots[i].frontPhoto)
             }
             if var back = slots[i].backPhoto, back.id == photoID {
-                rotate(&back)
+                apply(&back)
                 slots[i].backPhoto = back
             }
         }
@@ -3892,6 +3963,8 @@ private struct StagingPhotoQuadCropEditorView: View {
     @State private var insetRenderTask: Task<Void, Never>? = nil
 
     @State private var isProcessingCrop: Bool = false
+    @State private var isRotatingSourceImage: Bool = false
+    @State private var pendingCropQuarterTurns: Int = 0
     @State private var statusBannerText: String? = nil
 
     private var cornerNames: [String] {
@@ -3919,7 +3992,10 @@ private struct StagingPhotoQuadCropEditorView: View {
         _currentInsetPercentage = State(initialValue: 0.0)
     }
 
-    private static func makeDisplayProxy(from image: UIImage, maxDimension: CGFloat = 1400) -> UIImage {
+    private static func makeDisplayProxy(
+        from image: UIImage,
+        maxDimension: CGFloat = ChekiImageRotation.cropDisplayMaxDimension
+    ) -> UIImage {
         image.chekiCropDisplayProxy(maxDimension: maxDimension)
     }
 
@@ -4023,7 +4099,7 @@ private struct StagingPhotoQuadCropEditorView: View {
                         fallbackStroke: .white
                     )
             }
-            .disabled(isProcessingCrop || isAdjustingBorderInset)
+            .disabled(isProcessingCrop || isAdjustingBorderInset || isRotatingSourceImage || pendingCropQuarterTurns > 0)
             .opacity(isAdjustingBorderInset ? 0 : 1)
             .accessibilityLabel(L10n.tr("完成", "完了"))
             .accessibilityIdentifier("chrome.crop.confirm")
@@ -4039,7 +4115,8 @@ private struct StagingPhotoQuadCropEditorView: View {
     private var cropCanvasArea: some View {
         GeometryReader { geo in
             let viewportSize = geo.size
-            let baseRect = Self.aspectFitRect(imageSize: sourceUIImage.size, in: viewportSize, padding: 26)
+            let layoutImage = displayProxyUIImage ?? sourceUIImage
+            let baseRect = Self.aspectFitRect(imageSize: layoutImage.size, in: viewportSize, padding: 26)
             let transformedRect = Self.transformedImageRect(
                 baseRect: baseRect,
                 viewportSize: viewportSize,
@@ -4057,7 +4134,7 @@ private struct StagingPhotoQuadCropEditorView: View {
             }
 
             ZStack {
-                Image(uiImage: displayProxyUIImage ?? sourceUIImage)
+                Image(uiImage: layoutImage)
                     .resizable()
                     .interpolation(.medium)
                     .frame(width: transformedRect.width, height: transformedRect.height)
@@ -4749,20 +4826,64 @@ private struct StagingPhotoQuadCropEditorView: View {
     }
 
     private func rotateSourceImage90DegreesCounterClockwise() {
-        let currentImg = sourceUIImage
-        let rotated = currentImg.rotatedQuarterTurnCounterClockwise()
-        sourceUIImage = rotated
-        displayProxyUIImage = Self.makeDisplayProxy(from: rotated)
-        didRotateSourceImage = true
-        let rotatedPts = normalizedCorners.map { pt in
-            CGPoint(x: pt.y, y: 1.0 - pt.x)
-        }
-        normalizedCorners = VisionManager.orderPoints(rotatedPts)
+        pendingCropQuarterTurns += 1
+        applyImmediateCropRotationPreview()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        guard !isRotatingSourceImage else { return }
+        Task { await drainCropRotationQueue() }
+    }
+
+    private func applyImmediateCropRotationPreview() {
+        if let proxy = displayProxyUIImage {
+            displayProxyUIImage = proxy.rotatedQuarterTurnCounterClockwise(
+                maxDimension: ChekiImageRotation.cropDisplayMaxDimension
+            )
+        } else {
+            displayProxyUIImage = Self.makeDisplayProxy(from: sourceUIImage)
+                .rotatedQuarterTurnCounterClockwise(maxDimension: ChekiImageRotation.cropDisplayMaxDimension)
+        }
+        didRotateSourceImage = true
+        normalizedCorners = VisionManager.orderPoints(
+            ChekiCornerRotation.rotatedCounterClockwise(normalizedCorners)
+        )
+        if baseCornersForInset.count == 4 {
+            baseCornersForInset = VisionManager.orderPoints(
+                ChekiCornerRotation.rotatedCounterClockwise(baseCornersForInset)
+            )
+        }
+    }
+
+    @MainActor
+    private func drainCropRotationQueue() async {
+        isRotatingSourceImage = true
+        defer { isRotatingSourceImage = false }
+
+        while pendingCropQuarterTurns > 0 {
+            let turns = pendingCropQuarterTurns
+            pendingCropQuarterTurns = 0
+            let currentImg = sourceUIImage
+
+            let rotated = await Task.detached(priority: .userInitiated) {
+                autoreleasepool { () -> UIImage in
+                    let rotated = currentImg.rotatedQuarterTurnsCounterClockwise(turns)
+                    if let jpeg = rotated.jpegDataForRotationStorage(),
+                       let reloaded = UIImage(data: jpeg) {
+                        return reloaded
+                    }
+                    return rotated
+                }
+            }.value
+
+            sourceUIImage = rotated
+            if pendingCropQuarterTurns == 0 {
+                displayProxyUIImage = Self.makeDisplayProxy(from: rotated)
+            }
+        }
     }
 
     @MainActor
     private func applyManualQuadCrop() async {
+        guard !isRotatingSourceImage, pendingCropQuarterTurns == 0 else { return }
         guard let cgImage = sourceUIImage.cgImage else {
             onClose()
             return

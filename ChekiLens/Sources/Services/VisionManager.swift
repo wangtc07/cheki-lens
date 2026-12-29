@@ -297,11 +297,13 @@ func detectQuad(in image: CGImage, imageSize: CGSize) async throws -> DetectionR
         guard pts.count == 4 else { return pts }
         // sum 最小為 TL，最大為 BR；diff = y-x 最小為 TR，最大為 BL
         let sorted = pts.sorted { $0.x + $0.y < $1.x + $1.y }
-        let tl = sorted.first!
-        let br = sorted.last!
+        guard let tl = sorted.first, let br = sorted.last else { return pts }
         let remaining = pts.filter { $0 != tl && $0 != br }
-        let tr = remaining.min(by: { $0.y - $0.x < $1.y - $1.x })!
-        let bl = remaining.max(by: { $0.y - $0.x < $1.y - $1.x })!
+        guard remaining.count >= 2,
+              let tr = remaining.min(by: { $0.y - $0.x < $1.y - $1.x }),
+              let bl = remaining.max(by: { $0.y - $0.x < $1.y - $1.x }) else {
+            return pts
+        }
         return [tl, tr, br, bl]
     }
 

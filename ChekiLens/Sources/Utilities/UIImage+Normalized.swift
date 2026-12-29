@@ -1,5 +1,12 @@
 import UIKit
 
+enum ChekiImageRotation: Sendable {
+    /// 旋轉寫回的像素長邊上限。高於裁切輸出 3840，並擋住舊版螢幕 scale 造成的無上限放大。
+    static let maxStoredPixelDimension: CGFloat = 4096
+    /// 裁切畫布顯示代理圖長邊。
+    static let cropDisplayMaxDimension: CGFloat = 1400
+}
+
 extension UIImage {
     /// 修正 EXIF 轉向問題，將圖片的像素資料永久轉正
     nonisolated var normalizedImage: UIImage {
@@ -45,31 +52,60 @@ extension UIImage {
         return UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
     }
 
+    /// 旋轉前先把長邊限制在上限內，避免 48MP 原圖或舊版放大圖在重繪時撐爆記憶體。
+    nonisolated func constrainedForRotation(
+        maxDimension: CGFloat = ChekiImageRotation.maxStoredPixelDimension
+    ) -> UIImage {
+        chekiCropDisplayProxy(maxDimension: maxDimension)
+    }
+
     /// 逆時針轉 90°。直式被存成橫式時，用這次旋轉把畫面轉正。
     /// 一律以像素尺寸重繪且 scale = 1，連續旋轉任意次數都不會因螢幕 scale 把圖放大到畫不出來。
-    nonisolated func rotatedQuarterTurnCounterClockwise() -> UIImage {
-        let upright = pixelUprightImage
-        guard let cgImage = upright.cgImage else { return upright }
-        let pixelSize = CGSize(width: cgImage.width, height: cgImage.height)
-        let newSize = CGSize(width: pixelSize.height, height: pixelSize.width)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        format.opaque = true
-        let source = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
-        return UIGraphicsImageRenderer(size: newSize, format: format).image { ctx in
-            ctx.cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
-            ctx.cgContext.rotate(by: -.pi / 2)
-            source.draw(in: CGRect(
-                x: -pixelSize.width / 2,
-                y: -pixelSize.height / 2,
-                width: pixelSize.width,
-                height: pixelSize.height
-            ))
+    nonisolated func rotatedQuarterTurnCounterClockwise(
+        maxDimension: CGFloat = ChekiImageRotation.maxStoredPixelDimension
+    ) -> UIImage {
+        autoreleasepool {
+            let upright = constrainedForRotation(maxDimension: maxDimension)
+            guard let cgImage = upright.cgImage else { return upright }
+            let pixelSize = CGSize(width: cgImage.width, height: cgImage.height)
+            let newSize = CGSize(width: pixelSize.height, height: pixelSize.width)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            format.opaque = true
+            let source = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
+            return UIGraphicsImageRenderer(size: newSize, format: format).image { ctx in
+                ctx.cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
+                ctx.cgContext.rotate(by: -.pi / 2)
+                source.draw(in: CGRect(
+                    x: -pixelSize.width / 2,
+                    y: -pixelSize.height / 2,
+                    width: pixelSize.width,
+                    height: pixelSize.height
+                ))
+            }
         }
     }
 
+    /// 連續逆時針轉 N 次。先把次數收斂到 0...3，避免無意義重繪。
+    nonisolated func rotatedQuarterTurnsCounterClockwise(
+        _ turns: Int,
+        maxDimension: CGFloat = ChekiImageRotation.maxStoredPixelDimension
+    ) -> UIImage {
+        let normalizedTurns = ((turns % 4) + 4) % 4
+        guard normalizedTurns > 0 else {
+            return constrainedForRotation(maxDimension: maxDimension)
+        }
+        var current = self
+        for _ in 0..<normalizedTurns {
+            current = current.rotatedQuarterTurnCounterClockwise(maxDimension: maxDimension)
+        }
+        return current
+    }
+
     /// 裁切畫布用的顯示代理圖。以像素長邊判斷是否縮小，輸出固定 scale 1。
-    nonisolated func chekiCropDisplayProxy(maxDimension: CGFloat = 1400) -> UIImage {
+    nonisolated func chekiCropDisplayProxy(
+        maxDimension: CGFloat = ChekiImageRotation.cropDisplayMaxDimension
+    ) -> UIImage {
         let upright = pixelUprightImage
         guard let cgImage = upright.cgImage else { return upright }
         let pixelWidth = CGFloat(cgImage.width)
@@ -89,6 +125,23 @@ extension UIImage {
         let source = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
         return UIGraphicsImageRenderer(size: newSize, format: format).image { _ in
             source.draw(in: CGRect(origin: .zero, size: newSize))
+        }
+    }
+
+    /// 背景執行緒用的儲存 JPEG。先限制長邊再編碼，避免主執行緒對大圖做無上限壓縮。
+    nonisolated func jpegDataForRotationStorage(
+        compressionQuality: CGFloat = 0.92,
+        maxDimension: CGFloat = ChekiImageRotation.maxStoredPixelDimension
+    ) -> Data? {
+        constrainedForRotation(maxDimension: maxDimension).jpegData(compressionQuality: compressionQuality)
+    }
+}
+
+enum ChekiCornerRotation {
+    /// 正規化座標逆時針轉 90°：(x, y) -> (y, 1 - x)
+    static func rotatedCounterClockwise(_ corners: [CGPoint]) -> [CGPoint] {
+        corners.map { pt in
+            CGPoint(x: pt.y, y: 1.0 - pt.x)
         }
     }
 }

@@ -106,6 +106,8 @@ struct ChekiDetailView: View {
 
     /// 同步至系統相簿提示
     @State private var syncStatusToast: String? = nil
+    @State private var isRotatingCurrentFace: Bool = false
+    @State private var pendingFaceQuarterTurns: Int = 0
     @State private var detailViewInstanceID = UUID()
 
     init(itemID: UUID, scopedItemIDs: [UUID]? = nil, sourceScopeID: String? = nil) {
@@ -2324,24 +2326,48 @@ private struct ChekiDetailCardFaceRenderer<
     }
 
     /// 把目前這一面逆時針轉 90° 並存檔。直式被存成橫式時可從選單直接轉正。
+    /// 大圖重繪與 JPEG 編碼放到背景，避免連續旋轉時在主執行緒把記憶體撐爆。
     private func rotateCurrentFaceQuarterTurn() {
-        let editingBack = isShowingBack && currentItem.hasBothSides
-        let sourceData = editingBack ? currentItem.backImageData : currentItem.frontImageData
-        guard let sourceData, let image = UIImage(data: sourceData) else { return }
-        let rotated = image.rotatedQuarterTurnCounterClockwise()
-        guard let jpeg = rotated.jpegData(compressionQuality: 0.92) else { return }
-
-        if editingBack {
-            currentItem.backImageData = jpeg
-        } else {
-            currentItem.frontImageData = jpeg
-            if currentItem.detectedAspectRatio > 0 {
-                currentItem.detectedAspectRatio = 1.0 / currentItem.detectedAspectRatio
-            }
-        }
-        ChekiImageCacheManager.shared.replaceDisplayedImages(for: currentItem)
-        try? modelContext.save()
+        pendingFaceQuarterTurns += 1
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        guard !isRotatingCurrentFace else { return }
+        Task { await drainCurrentFaceRotationQueue() }
+    }
+
+    @MainActor
+    private func drainCurrentFaceRotationQueue() async {
+        isRotatingCurrentFace = true
+        defer { isRotatingCurrentFace = false }
+
+        while pendingFaceQuarterTurns > 0 {
+            let turns = pendingFaceQuarterTurns
+            pendingFaceQuarterTurns = 0
+            let editingBack = isShowingBack && currentItem.hasBothSides
+            let sourceData = editingBack ? currentItem.backImageData : currentItem.frontImageData
+            guard let sourceData else { break }
+
+            let jpeg = await Task.detached(priority: .userInitiated) {
+                autoreleasepool { () -> Data? in
+                    guard let image = UIImage(data: sourceData) else { return nil }
+                    let rotated = image.rotatedQuarterTurnsCounterClockwise(turns)
+                    return rotated.jpegDataForRotationStorage()
+                }
+            }.value
+
+            guard let jpeg else { break }
+
+            if editingBack {
+                currentItem.backImageData = jpeg
+            } else {
+                currentItem.frontImageData = jpeg
+                if turns % 2 == 1, currentItem.detectedAspectRatio > 0 {
+                    currentItem.detectedAspectRatio = 1.0 / currentItem.detectedAspectRatio
+                }
+            }
+            ChekiImageCacheManager.shared.replaceDisplayedImages(for: currentItem)
+            try? modelContext.save()
+        }
+
         Task { await syncCurrentItemToSystemPhotos() }
     }
 
@@ -2624,6 +2650,8 @@ private struct ChekiQuadCropEditorView: View {
 
     @State private var selectedFormat: FilmFormat
     @State private var isProcessingCrop: Bool = false
+    @State private var isRotatingSourceImage: Bool = false
+    @State private var pendingCropQuarterTurns: Int = 0
     @State private var statusBannerText: String? = nil
 
     private var cornerNames: [String] {
@@ -2802,7 +2830,7 @@ private struct ChekiQuadCropEditorView: View {
                         fallbackStroke: .white
                     )
             }
-            .disabled(isProcessingCrop || isAdjustingBorderInset)
+            .disabled(isProcessingCrop || isAdjustingBorderInset || isRotatingSourceImage || pendingCropQuarterTurns > 0)
             .opacity(isAdjustingBorderInset ? 0 : 1)
             .accessibilityLabel(L10n.tr("完成", "完了"))
             .accessibilityIdentifier("chrome.crop.confirm")
@@ -2820,7 +2848,8 @@ private struct ChekiQuadCropEditorView: View {
             let viewportSize = geo.size
             if let uiImage = sourceUIImage {
                 // 預留充足畫布邊距 (44pt)，方便將四個頂點直接拉到相片邊界外
-                let baseRect = Self.aspectFitRect(imageSize: uiImage.size, in: viewportSize, padding: 44)
+                let layoutImage = displayProxyUIImage ?? uiImage
+                let baseRect = Self.aspectFitRect(imageSize: layoutImage.size, in: viewportSize, padding: 44)
                 let transformedRect = Self.transformedImageRect(
                     baseRect: baseRect,
                     viewportSize: viewportSize,
@@ -2839,7 +2868,7 @@ private struct ChekiQuadCropEditorView: View {
 
                 ZStack {
                     // 底層：原始圖片（支援雙指縮放與平移，並繪製細虛線標示相片原始邊界）
-                    Image(uiImage: displayProxyUIImage ?? uiImage)
+                    Image(uiImage: layoutImage)
                         .resizable()
                         .interpolation(.medium)
                         .overlay(
@@ -3503,7 +3532,10 @@ private struct ChekiQuadCropEditorView: View {
         initialCornersSnapshot = normalizedCorners
     }
 
-    private static func makeDisplayProxy(from image: UIImage, maxDimension: CGFloat = 1400) -> UIImage {
+    private static func makeDisplayProxy(
+        from image: UIImage,
+        maxDimension: CGFloat = ChekiImageRotation.cropDisplayMaxDimension
+    ) -> UIImage {
         image.chekiCropDisplayProxy(maxDimension: maxDimension)
     }
 
@@ -3677,23 +3709,63 @@ private struct ChekiQuadCropEditorView: View {
     }
 
     private func rotateSourceImage90DegreesCounterClockwise() {
-        guard let currentImg = sourceUIImage else { return }
-        let rotated = currentImg.rotatedQuarterTurnCounterClockwise()
-        sourceUIImage = rotated
-        displayProxyUIImage = Self.makeDisplayProxy(from: rotated)
-        // 同步逆時針旋轉正規化頂點：(x, y) -> (y, 1 - x)
-        let rotatedPts = normalizedCorners.map { pt in
-            CGPoint(x: pt.y, y: 1.0 - pt.x)
+        pendingCropQuarterTurns += 1
+        applyImmediateCropRotationPreview()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        guard !isRotatingSourceImage else { return }
+        Task { await drainCropRotationQueue() }
+    }
+
+    /// 先轉顯示代理圖與四角，讓畫面立刻跟上；全尺寸重繪留到背景。
+    private func applyImmediateCropRotationPreview() {
+        if let proxy = displayProxyUIImage {
+            displayProxyUIImage = proxy.rotatedQuarterTurnCounterClockwise(
+                maxDimension: ChekiImageRotation.cropDisplayMaxDimension
+            )
+        } else if let currentImg = sourceUIImage {
+            displayProxyUIImage = Self.makeDisplayProxy(from: currentImg)
+                .rotatedQuarterTurnCounterClockwise(maxDimension: ChekiImageRotation.cropDisplayMaxDimension)
         }
+        let rotatedPts = ChekiCornerRotation.rotatedCounterClockwise(normalizedCorners)
         normalizedCorners = VisionManager.orderPoints(rotatedPts)
-        if let jpeg = rotated.jpegData(compressionQuality: 0.92) {
-            if editingBackside {
-                item.originalBackImageData = jpeg
-            } else {
-                item.originalFrontImageData = jpeg
+        if baseCornersForInset.count == 4 {
+            baseCornersForInset = VisionManager.orderPoints(
+                ChekiCornerRotation.rotatedCounterClockwise(baseCornersForInset)
+            )
+        }
+    }
+
+    @MainActor
+    private func drainCropRotationQueue() async {
+        isRotatingSourceImage = true
+        defer { isRotatingSourceImage = false }
+
+        while pendingCropQuarterTurns > 0 {
+            let turns = pendingCropQuarterTurns
+            pendingCropQuarterTurns = 0
+            guard let currentImg = sourceUIImage else { break }
+
+            let rotatedPayload = await Task.detached(priority: .userInitiated) {
+                autoreleasepool { () -> (UIImage, Data?) in
+                    let rotated = currentImg.rotatedQuarterTurnsCounterClockwise(turns)
+                    let jpeg = rotated.jpegDataForRotationStorage()
+                    let reloaded = jpeg.flatMap(UIImage.init(data:)) ?? rotated
+                    return (reloaded, jpeg)
+                }
+            }.value
+
+            sourceUIImage = rotatedPayload.0
+            if pendingCropQuarterTurns == 0 {
+                displayProxyUIImage = Self.makeDisplayProxy(from: rotatedPayload.0)
+            }
+            if let jpeg = rotatedPayload.1 {
+                if editingBackside {
+                    item.originalBackImageData = jpeg
+                } else {
+                    item.originalFrontImageData = jpeg
+                }
             }
         }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     @MainActor
@@ -3715,6 +3787,7 @@ private struct ChekiQuadCropEditorView: View {
 
     @MainActor
     private func applyManualQuadCropAndSave() async {
+        guard !isRotatingSourceImage, pendingCropQuarterTurns == 0 else { return }
         guard let uiImage = sourceUIImage, let cgImage = uiImage.cgImage else {
             dismiss()
             return

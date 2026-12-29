@@ -48,6 +48,83 @@ final class ImageRotationDisplayTests: XCTestCase {
         XCTAssertLessThan(bottomLeft.b, 0.35)
     }
 
+    func test_rotateMoreThanTwice_doesNotGrowPixelSizeAndKeepsContent() throws {
+        let original = makeMarkedPhoto(width: 1800, height: 1200)
+        let originalPixels = try pixelSize(of: original)
+        var current = original
+
+        for turn in 1...6 {
+            current = current.rotatedQuarterTurnCounterClockwise()
+            try assertVisiblePhoto(current, context: "第 \(turn) 次連續旋轉")
+
+            let pixels = try pixelSize(of: current)
+            XCTAssertLessThanOrEqual(max(pixels.width, pixels.height), max(originalPixels.width, originalPixels.height) + 1)
+            let expected = turn.isMultiple(of: 2)
+                ? originalPixels
+                : CGSize(width: originalPixels.height, height: originalPixels.width)
+            XCTAssertEqual(pixels.width, expected.width, accuracy: 1)
+            XCTAssertEqual(pixels.height, expected.height, accuracy: 1)
+
+            let jpeg = try XCTUnwrap(current.jpegDataForRotationStorage())
+            current = try XCTUnwrap(UIImage(data: jpeg))
+            try assertVisiblePhoto(current, context: "第 \(turn) 次旋轉寫回後")
+        }
+    }
+
+    func test_landscapePhoto_oneCounterClockwiseTurnBecomesPortraitWithContent() throws {
+        let landscape = makeMarkedPhoto(width: 1600, height: 1000)
+        let portrait = landscape.rotatedQuarterTurnCounterClockwise()
+        try assertVisiblePhoto(portrait, context: "橫式轉直式")
+
+        let size = try pixelSize(of: portrait)
+        XCTAssertEqual(size.width, 1000, accuracy: 1)
+        XCTAssertEqual(size.height, 1600, accuracy: 1)
+        XCTAssertGreaterThan(size.height, size.width)
+
+        let proxy = portrait.chekiCropDisplayProxy()
+        try assertVisiblePhoto(proxy, context: "橫式轉直式後的顯示代理圖")
+    }
+
+    func test_oversizedImage_secondRotationStaysCappedAndVisible() throws {
+        let oversized = makeMarkedPhoto(width: 5000, height: 2200)
+        var current = oversized
+        var previousLongSide = CGFloat.greatestFiniteMagnitude
+
+        for turn in 1...3 {
+            current = current.rotatedQuarterTurnCounterClockwise()
+            try assertVisiblePhoto(current, context: "超大圖第 \(turn) 次旋轉")
+            let pixels = try pixelSize(of: current)
+            let longSide = max(pixels.width, pixels.height)
+            XCTAssertLessThanOrEqual(longSide, ChekiImageRotation.maxStoredPixelDimension + 1)
+            XCTAssertLessThanOrEqual(longSide, previousLongSide + 1)
+            previousLongSide = longSide
+
+            let jpeg = try XCTUnwrap(current.jpegDataForRotationStorage())
+            current = try XCTUnwrap(UIImage(data: jpeg))
+        }
+    }
+
+    func test_normalizedCorners_followTwoQuarterTurnsWithoutLeavingFiniteRange() {
+        var corners = [
+            CGPoint(x: 0.12, y: 0.18),
+            CGPoint(x: 0.88, y: 0.18),
+            CGPoint(x: 0.88, y: 0.82),
+            CGPoint(x: 0.12, y: 0.82)
+        ]
+
+        for turn in 1...4 {
+            corners = VisionManager.orderPoints(ChekiCornerRotation.rotatedCounterClockwise(corners))
+            XCTAssertEqual(corners.count, 4, "第 \(turn) 次旋轉後仍應有四角")
+            for point in corners {
+                XCTAssertTrue(point.x.isFinite && point.y.isFinite)
+                XCTAssertGreaterThanOrEqual(point.x, -0.01)
+                XCTAssertLessThanOrEqual(point.x, 1.01)
+                XCTAssertGreaterThanOrEqual(point.y, -0.01)
+                XCTAssertLessThanOrEqual(point.y, 1.01)
+            }
+        }
+    }
+
     func test_screenScaleRendererRoundTrip_secondRotationStillHasContent() throws {
         // 模擬舊裁切頁：用螢幕 scale 的 renderer 轉一次並寫回 JPEG，再轉第二次。
         let original = makeMarkedPhoto(width: 640, height: 480)
