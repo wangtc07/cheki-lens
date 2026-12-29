@@ -91,7 +91,6 @@ struct ChekiDetailView: View {
     /// Task 6.5.8: 點選白色部分自動校正白平衡（Core Image CITemperatureAndTint 色溫／色調）狀態
     @State private var isWhiteBalancePickerActive: Bool = false
     @State private var whiteBalanceTapNormalizedPoint: CGPoint? = nil
-    @State private var whiteBalanceSummaryText: String? = nil
     @State private var preWhiteBalanceFrontDataByItemID: [UUID: Data] = [:]
     @State private var preWhiteBalanceBackDataByItemID: [UUID: Data] = [:]
 
@@ -256,12 +255,7 @@ struct ChekiDetailView: View {
 
                         Spacer(minLength: 0)
 
-                        if isWhiteBalancePickerActive {
-                            whiteBalanceInstructionBanner
-                                .padding(.bottom, 8)
-                                .opacity(shouldHideOverlayChrome ? 0.0 : 1.0)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        } else if !hasSeenDetailCoachMark && !isLandscape {
+                        if !isWhiteBalancePickerActive && !hasSeenDetailCoachMark && !isLandscape {
                             detailCoachMarkBanner
                                 .padding(.bottom, 6)
                                 .opacity(shouldHideOverlayChrome ? 0.0 : 1.0)
@@ -586,7 +580,7 @@ struct ChekiDetailView: View {
                 } label: {
                     Label(
                         isWhiteBalancePickerActive ? L10n.tr("完成白平衡", "ホワイトバランス完了") : L10n.tr("白平衡", "ホワイトバランス"),
-                        systemImage: "eyedropper.halffull"
+                        systemImage: isWhiteBalancePickerActive ? "checkmark" : "eyedropper.halffull"
                     )
                 }
 
@@ -596,7 +590,7 @@ struct ChekiDetailView: View {
                             await resetWhiteBalanceForCurrentSide()
                         }
                     } label: {
-                        Label(L10n.tr("白平衡", "ホワイトバランス"), systemImage: "arrow.counterclockwise")
+                        Label(L10n.tr("重置白平衡", "ホワイトバランスをリセット"), systemImage: "arrow.counterclockwise")
                     }
                 }
 
@@ -1354,69 +1348,7 @@ private struct ChekiDetailCardFaceRenderer<
         .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    // MARK: - 3. 初次檢視亮點提示 (Spotlight Coach Mark) & 點選白色部分白平衡導引橫幅
-
-    private var whiteBalanceInstructionBanner: some View {
-        let isBack = isShowingBack && currentItem.hasBothSides
-        let canReset = hasActiveWhiteBalanceBackup(for: currentItem, backside: isBack)
-
-        return HStack(spacing: 10) {
-            Image(systemName: "eyedropper.halffull")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
-
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(L10n.tr("點選白色邊框校正白平衡", "白い枠をタップして補正"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                if let summary = whiteBalanceSummaryText {
-                    Text(summary)
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.78))
-                } else {
-                    Text(L10n.tr("自動計算色溫與色調", "色温度と色合いを自動計算"))
-                        .font(.system(size: 10.5, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-            }
-
-            if canReset {
-                Button {
-                    Task {
-                        await resetWhiteBalanceForCurrentSide()
-                    }
-                } label: {
-                    Text(L10n.tr("重置", "リセット"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(Color.white.opacity(0.18), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                withAnimation(ChekiMotion.toggle) {
-                    isWhiteBalancePickerActive = false
-                }
-            } label: {
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4.5)
-                    .background(Color.white, in: Capsule())
-                    .accessibilityLabel(L10n.tr("完成", "完了"))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .detailLiquidGlassCapsule(interactive: false)
-        .padding(.horizontal, 12)
-        .environment(\.colorScheme, .dark)
-    }
+    // MARK: - 3. 初次檢視亮點提示 (Spotlight Coach Mark)
 
     private var detailCoachMarkBanner: some View {
         HStack(spacing: 8) {
@@ -1602,7 +1534,7 @@ private struct ChekiDetailCardFaceRenderer<
                 Button {
                     toggleWhiteBalancePickerMode()
                 } label: {
-                    Image(systemName: "eyedropper.halffull")
+                    Image(systemName: isWhiteBalancePickerActive ? "checkmark" : "eyedropper.halffull")
                         .font(.system(size: iconFontSize, weight: .medium))
                         .foregroundStyle(isWhiteBalancePickerActive ? .black : .white)
                         .frame(width: centerButtonWidth - 4, height: pillHeight - 8)
@@ -1614,7 +1546,11 @@ private struct ChekiDetailCardFaceRenderer<
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(L10n.tr("白平衡", "ホワイトバランス"))
+                .accessibilityLabel(
+                    isWhiteBalancePickerActive
+                        ? L10n.tr("完成白平衡", "ホワイトバランス完了")
+                        : L10n.tr("白平衡", "ホワイトバランス")
+                )
 
                 // 5. 調整邊界與比例 (Adjust Border Inset & Format)
                 Button {
@@ -1932,7 +1868,6 @@ private struct ChekiDetailCardFaceRenderer<
             activeZoomPanDelta = .zero
             isZoomedFromFullScreen = false
             whiteBalanceTapNormalizedPoint = nil
-            whiteBalanceSummaryText = nil
         }
     }
 
@@ -2012,28 +1947,12 @@ private struct ChekiDetailCardFaceRenderer<
             try? modelContext.save()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
 
-            let tempSign = outcome.deltaTemperatureKelvin >= 0 ? "+" : ""
-            let tintSign = outcome.deltaTint >= 0 ? "+" : ""
-            let summary = L10n.tr(
-                "色溫 \(tempSign)\(outcome.deltaTemperatureKelvin)K · 色調 \(tintSign)\(outcome.deltaTint)",
-                "色温度 \(tempSign)\(outcome.deltaTemperatureKelvin)K · 色合い \(tintSign)\(outcome.deltaTint)"
-            )
-            withAnimation(ChekiMotion.toggle) {
-                whiteBalanceSummaryText = summary
-            }
-
             Task { @MainActor in
                 let _ = await PhotoLibraryManager.shared.syncWhiteBalanceEditToSystemPhotoLibrary(
                     for: target,
                     backside: editingBack,
                     outcome: outcome,
                     normalizedTapPoint: normalizedPoint
-                )
-                showToast(
-                    L10n.tr(
-                        "白平衡 · \(summary)",
-                        "ホワイトバランス · \(summary)"
-                    )
                 )
             }
         }
@@ -2076,10 +1995,8 @@ private struct ChekiDetailCardFaceRenderer<
 
         withAnimation(ChekiMotion.toggle) {
             whiteBalanceTapNormalizedPoint = nil
-            whiteBalanceSummaryText = nil
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        showToast(L10n.tr("已還原白平衡", "ホワイトバランスをリセット"))
     }
 
     private func navigateFilmstrip(offset: Int) {
