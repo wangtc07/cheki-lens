@@ -209,8 +209,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     private func configureSessionIfNeeded() {
         guard !isSessionRunning else { return }
 
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-              let input = try? AVCaptureDeviceInput(device: device) else {
+        guard let (device, input) = Self.makeBackCameraInput() else {
             // 模擬器無實體相機時自動啟用模擬取景器與即時追蹤框
             isCameraAvailable = false
             simulateQuadForPreview()
@@ -240,6 +239,8 @@ final class CameraSessionController: NSObject, ObservableObject {
 
         session.commitConfiguration()
 
+        configureMacroAutoSwitchingIfNeeded(on: device)
+        applyZoom(zoomFactor)
         applyExposureBias(exposureBias)
 
         let captureSession = session
@@ -275,10 +276,58 @@ final class CameraSessionController: NSObject, ObservableObject {
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
-            let clamped = max(1.0, min(device.activeFormat.videoMaxZoomFactor, factor))
-            device.videoZoomFactor = clamped
+            device.videoZoomFactor = Self.clampedDeviceZoomFactor(forDisplayZoom: factor, on: device)
             device.unlockForConfiguration()
         } catch {}
+    }
+
+    /// 優先使用含超廣角的虛擬多鏡頭，讓系統能在主體夠近時自動切到微距。
+    /// iPhone 12 mini 這類單鏡頭機型會退回 `builtInWideAngleCamera`。
+    private static func makeBackCameraInput() -> (AVCaptureDevice, AVCaptureDeviceInput)? {
+        let preferredTypes: [AVCaptureDevice.DeviceType] = [
+            .builtInTripleCamera,
+            .builtInDualWideCamera,
+            .builtInWideAngleCamera
+        ]
+        for deviceType in preferredTypes {
+            guard let device = AVCaptureDevice.default(deviceType, for: .video, position: .back),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                continue
+            }
+            return (device, input)
+        }
+        return nil
+    }
+
+    /// 依 Apple「Capturing Photos in Macro Mode」：虛擬裝置把 zoom 設在第一個切換點（使用者眼中的 1×），
+    /// 主體夠近時系統會自動改用超廣角微距。預覽與拍照共用同一個 `videoDevice`。
+    private func configureMacroAutoSwitchingIfNeeded(on device: AVCaptureDevice) {
+        guard device.activePrimaryConstituentDeviceSwitchingBehavior != .unsupported else { return }
+        do {
+            try device.lockForConfiguration()
+            device.setPrimaryConstituentDeviceSwitchingBehavior(.auto, restrictedSwitchingBehaviorConditions: [])
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            device.unlockForConfiguration()
+        } catch {}
+    }
+
+    /// UI 的 0.5 / 1× / 2 對應到裝置 `videoZoomFactor`。
+    /// 虛擬多鏡頭以第一個 `virtualDeviceSwitchOverVideoZoomFactors` 當作 1×；單鏡頭維持原本倍率。
+    private static func clampedDeviceZoomFactor(forDisplayZoom displayZoom: CGFloat, on device: AVCaptureDevice) -> CGFloat {
+        let mappedZoom: CGFloat
+        let minimumZoom: CGFloat
+        if let firstSwitchOver = device.virtualDeviceSwitchOverVideoZoomFactors.first {
+            let oneX = CGFloat(truncating: firstSwitchOver)
+            mappedZoom = displayZoom * max(oneX, 1.0)
+            minimumZoom = device.minAvailableVideoZoomFactor
+        } else {
+            mappedZoom = displayZoom
+            minimumZoom = 1.0
+        }
+        let maximumZoom = device.activeFormat.videoMaxZoomFactor
+        return max(minimumZoom, min(maximumZoom, mappedZoom))
     }
 
     func focus(at normalizedPoint: CGPoint) {
