@@ -8,11 +8,12 @@
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
 - **最後更新時間**：2026-12-29
-- **進行中的修正**：於 `feat/uiux` 完成 **相機貼近拍攝自動微距**：
-  1. **虛擬多鏡頭與自動微距**：`CameraSessionController` 優先選用背面 `builtInTripleCamera` 或 `builtInDualWideCamera`；若裝置支援，將 primary constituent device switching 設為 `auto`。預設 `videoZoomFactor` 對齊第一個 `virtualDeviceSwitchOverVideoZoomFactors`（使用者眼中的 1×），主體夠近時由系統自動切到超廣角微距。預覽與拍照共用同一個 `AVCaptureDevice`。
-  2. **無微距機型降級**：沒有虛擬多鏡頭的裝置（例如 iPhone 12 mini）退回既有 `builtInWideAngleCamera`，zoom 仍以 1.0 為下限，維持原本相機行為。
-  3. **驗證**：iPhone 18 Pro Max 模擬器與實機 `xcodebuild` 編譯通過；已安裝並啟動 iPhone 18 Pro Max。iPhone 12 mini 當時鎖屏，安裝與啟動未成功。模擬器沒有真實微距鏡頭，實機貼近對焦需由使用者確認。
-- **先前修正**：已將 `feat/multi-device-icloud-sync` 合併至 `main`，並於 `feat/uiux` 以最小改動完成 **批次配對自動配對策略與新增成員精準套用修正**：
+- **進行中的修正**：於 `feat/uiux` 完成 **連續旋轉後裁切畫面照片變空白**：
+  1. **原因**：`ChekiDetailView` 與 `BatchPairingView` 裁切頁的旋轉使用 `UIGraphicsImageRenderer(size:)` 預設螢幕 scale。第一次旋轉後 `sourceUIImage` 的點尺寸不變、像素被放大，寫回 `originalFrontImageData` 再載入後點尺寸變成放大後的像素；第二次旋轉再乘一次螢幕 scale，點陣過大導致畫布只剩深灰底與四角框。詳情頁第一次旋轉走的是另一條 `rotatedQuarterTurnCounterClockwise()`，所以詳情頁看起來正常。
+  2. **修正**：旋轉與裁切顯示代理圖改以 `cgImage` 像素尺寸重繪，並固定 `scale = 1.0`。連續旋轉任意次數後照片內容仍在、方向跟著轉、四角仍對準。批次工作台同名旋轉一併改用同一套實作。
+  3. **驗證**：`ImageRotationDisplayTests` 3 項通過（含 JPEG 寫回後連續旋轉 4 次、舊螢幕 scale 圖再轉一次仍有內容）。已編譯並安裝、啟動 iPhone 18 Pro Max 與 iPhone 12 mini。請在實機用同一張照片連續旋轉兩次，確認裁切畫面仍看得到照片。
+- **先前修正**：於 `feat/uiux` 完成 **相機貼近拍攝自動微距**（虛擬多鏡頭自動微距、無微距機型降級）。
+- **更早修正**：已將 `feat/multi-device-icloud-sync` 合併至 `main`，並於 `feat/uiux` 以最小改動完成 **批次配對自動配對策略與新增成員精準套用修正**：
   1. **自動配對策略（先獨立分開、偵測到背面才合併）**：於 `StagingSlotDeckReducer.buildAutoPairedSlots` 與 `BatchPairingView` 調整自動配對模式，匯入／拍攝一開始所有相片皆先維持單張獨立分開，待背景 Vision 偵測到背面（`.likelyBack`）時才將相鄰正反面自動合併為一組雙面 Slot（無背面時不重複重建 Slot ID）。
   2. **新增成員精準套用與頂部成員選擇改為顯式套用**：為 `QuickCreateIdolSheet` 新增 `onCreatedMember` 回呼，移除 `BatchPairingView` 與 `ChekiInfoView` 透過 `onChange(of: idolMembers.count)` 取 `idolMembers.last`（可能誤抓既有成員並覆蓋全部卡片）的舊邏輯；從單張卡片選單新增成員後僅套用該新建成員至點選的那張照片，且於一覽表（`LibraryView`、`AlbumHeroDetailView`、`LibrarySearchView`）、單張檢視（`ChekiDetailView`）與資訊面板（`ChekiInfoView`）新增成員後直接套用至當前照片。另修正批次工作台頂部「成員」選擇器：選取成員時不再自動套用至全部照片，須點擊「全部套用」或「選擇套用」後才實際寫入對應卡片，且歸檔時嚴格依各卡片已套用之成員為準。
   3. **規格與日期彈出卡片最佳化**：移除 `SlotFormatAndDateEditorSheet` 頂部重複的資訊摘要欄，並收緊內距與調整預設 detent 高度至 `640pt`，讓 `iPhone 12 mini` 彈出後即可完整顯示整個日曆與底部操作鈕、不需上滑捲動。
@@ -21,7 +22,7 @@
 - **當前所屬階段**：Phase 6.6 / UIUX 體驗優化 (`feat/uiux`)
 - **當前分支**：`feat/uiux`
 - **最新穩定 Git Commit**：將隨本次提交更新於 `feat/uiux`
-- **下一動執行指示**：請在已解鎖的 iPhone 18 Pro Max 打開相機，把拍立得拿近，確認畫面自動變清晰且視野切到微距；iPhone 12 mini 解鎖後補裝同一版，確認相機仍可正常取景。其後再持續於 `feat/uiux` 進行 UI/UX 優化或接續 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
+- **下一動執行指示**：請在兩台實機打開同一張先前會變空白的照片，進入四角編輯後連續旋轉兩次，確認畫面仍看得到照片且方向跟著轉。其後再持續於 `feat/uiux` 進行 UI/UX 優化或接續 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
 
 ---
 

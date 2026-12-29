@@ -3920,17 +3920,7 @@ private struct StagingPhotoQuadCropEditorView: View {
     }
 
     private static func makeDisplayProxy(from image: UIImage, maxDimension: CGFloat = 1400) -> UIImage {
-        let size = image.size
-        guard max(size.width, size.height) > maxDimension, max(size.width, size.height) > 1 else { return image }
-        let ratio = maxDimension / max(size.width, size.height)
-        let newSize = CGSize(width: max(1, round(size.width * ratio)), height: max(1, round(size.height * ratio)))
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1.0
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
-        return renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: newSize))
-        }
+        image.chekiCropDisplayProxy(maxDimension: maxDimension)
     }
 
     private var effectiveZoom: CGFloat {
@@ -4760,18 +4750,7 @@ private struct StagingPhotoQuadCropEditorView: View {
 
     private func rotateSourceImage90DegreesCounterClockwise() {
         let currentImg = sourceUIImage
-        let newSize = CGSize(width: currentImg.size.height, height: currentImg.size.width)
-        let renderer = UIGraphicsImageRenderer(size: newSize)
-        let rotated = renderer.image { ctx in
-            ctx.cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
-            ctx.cgContext.rotate(by: -.pi / 2)
-            currentImg.draw(in: CGRect(
-                x: -currentImg.size.width / 2,
-                y: -currentImg.size.height / 2,
-                width: currentImg.size.width,
-                height: currentImg.size.height
-            ))
-        }
+        let rotated = currentImg.rotatedQuarterTurnCounterClockwise()
         sourceUIImage = rotated
         displayProxyUIImage = Self.makeDisplayProxy(from: rotated)
         didRotateSourceImage = true
