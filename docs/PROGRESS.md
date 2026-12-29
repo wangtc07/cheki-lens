@@ -8,7 +8,11 @@
 ## 📍 最新狀態摘要 (Current Checkpoint)
 
 - **最後更新時間**：2026-12-30
-- **進行中的修正**：於 `feat/uiux` 完成 **iCloud 同步後系統相簿不再重複寫入**：
+- **進行中的修正**：於 `feat/uiux` 完成 **歸到成員相簿後從最上層 ChekiLens 相簿移出參照**：
+  1. **原因**：拍立得一開始沒指定成員時會放進系統最上層 `ChekiLens` 相簿。後來指派成員後，同步會把同一張 `PHAsset` 加進「團體 › 成員」相簿，但不會從 `ChekiLens` 相簿移出參照，因此 Mac／iPhone「照片」裡該相簿仍看得到已歸成員的照片。
+  2. **修正**：當項目已指派成員、且正／背面資產已在對應成員系統相簿時，只從最上層 `ChekiLens` 相簿 `removeAssets` 移出參照。不刪照片本身、不從成員相簿移除、不改 App 內資料。沒有成員的照片繼續留在 `ChekiLens`。只處理 App 項目的 front／back asset；使用者手動放進該相簿、對不上項目的照片不動。啟動重綁、`syncItemsToSystemPhotoLibrary`、`addExistingAsset` 與寫入成員相簿後都會走到這段清理。判斷抽成 `PhotoLibrarySyncMatcher.shouldRemoveReferenceFromUnassignedAlbum`。
+  3. **驗證**：`PhotoLibraryUnassignedAlbumCleanupTests` 7 項與 `PhotoLibrarySyncMatcherTests` 9 項通過。Debug 編譯通過（Team `YQ96QH9M8W`，CloudKit entitlement 保留）。已安裝並啟動 iPhone 18 Pro Max（`00008160-0018791E3478000A`）與 iPhone 12 mini（`00008101-001259C61440001E`）。打開 App 後，已歸成員的照片應從系統 `ChekiLens` 相簿消失，但仍在成員相簿與 App 裡。Mac「照片」需等 iCloud 照片同步。
+- **先前修正**：於 `feat/uiux` 完成 **iCloud 同步後系統相簿不再重複寫入**：
   1. **原因**：`ChekiItem.frontAssetIdentifier` / `backAssetIdentifier` 是各裝置自己的 `PHAsset.localIdentifier`，卻會跟著 CloudKit 同步。18 Pro 新裝並開啟同步後，本機找不到 12 mini 的 ID，`updateOrSaveImage` 與相簿全量同步就把同一張再寫進系統相簿；這些新 ID 再同步回 12 mini 後，12 mini 也會再新建一次。`ChekiCloudAssetService` 先前只看 ID 是否為空，沒確認本機資產是否真的存在。
   2. **修正**：同步時先用本機仍有效的 ID、`PHCloudIdentifier`、同一成員相簿／相近拍攝時間與畫面 hash 找回既有資產，找到就更新、不新建。本機 ID 另存在裝置端，避免被他機 ID 覆寫後失效。啟動重綁只對上既有照片、不新建。拿得準的 App 重複副本只從該成員系統相簿移出，不刪圖庫裡的照片；「最近項目」若仍看得到多餘副本，需手動刪。
   3. **驗證**：`PhotoLibrarySyncMatcherTests` 9 項與 `ChekiCloudAssetServiceTests` 9 項通過（已有本機資產時不再新建；遠端新項目才寫入一次）。Debug 編譯通過（Team `YQ96QH9M8W`，CloudKit entitlement 保留）。已安裝並啟動 iPhone 18 Pro Max（`00008160-0018791E3478000A`）與 iPhone 12 mini（`00008101-001259C61440001E`），兩台皆未鎖屏。
@@ -34,7 +38,7 @@
 - **當前所屬階段**：Phase 6.6 / UIUX 體驗優化 (`feat/uiux`)
 - **當前分支**：`feat/uiux`
 - **最新穩定 Git Commit**：將隨本次提交更新於 `feat/uiux`
-- **下一動執行指示**：請在 iPhone 12 mini 打開「照片」裡的「羅あらた」相簿，確認項目數是否回到與 App 內相同的 10 張。若「最近項目」仍有幾乎相同的拍立得，那是先前重複寫入留下的副本，需手動刪除。其後再持續於 `feat/uiux` 進行 UI/UX 優化或接續 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
+- **下一動執行指示**：請在 iPhone 與 Mac「照片」查看最上層 `ChekiLens` 相簿：已歸成員的照片應已移出該相簿參照，但仍在成員相簿與 App 內。沒有成員的照片應仍留在 `ChekiLens`。Mac 端若尚未更新，請等 iCloud 照片同步。其後再持續於 `feat/uiux` 進行 UI/UX 優化或接續 **Task 6.3（App 圖示、啟動畫面與 App Store 截圖）**。
 
 ---
 

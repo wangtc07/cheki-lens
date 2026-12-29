@@ -222,6 +222,10 @@ final class PhotoLibraryManager {
                 }
             }
             Self.recordAssetSyncedTimestamp(for: existingAsset.localIdentifier)
+            await detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+                identifier: existingAsset.localIdentifier,
+                destinationAlbum: album
+            )
             return existingAsset.localIdentifier
         }
         
@@ -269,6 +273,10 @@ final class PhotoLibraryManager {
         }
         
         Self.recordAssetSyncedTimestamp(for: createdId)
+        await detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+            identifier: createdId,
+            destinationAlbum: album
+        )
         return createdId
     }
     
@@ -331,6 +339,10 @@ final class PhotoLibraryManager {
         }
         let updatedAsset = PHAsset.fetchAssets(withLocalIdentifiers: [asset.localIdentifier], options: nil).firstObject
         Self.recordAssetSyncedTimestamp(for: asset.localIdentifier, modificationDate: updatedAsset?.modificationDate ?? Date())
+        await detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+            identifier: asset.localIdentifier,
+            destinationAlbum: album
+        )
     }
     
     /// 只改既有照片的拍攝時間，不重寫影像。重新裁切其中一面時，用來讓另一面日期跟著判斷日。
@@ -364,6 +376,10 @@ final class PhotoLibraryManager {
                 }
             }
             Self.recordAssetSyncedTimestamp(for: asset.localIdentifier)
+            await detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+                identifier: asset.localIdentifier,
+                destinationAlbum: album
+            )
         } catch {
             // 若包含相簿變更失敗（例如 Limited 權限下無法建立/寫入相簿），仍退回嘗試單獨更新 creationDate
             if let creationDate {
@@ -375,6 +391,171 @@ final class PhotoLibraryManager {
             } else {
                 throw error
             }
+        }
+    }
+
+    // MARK: - Unassigned ChekiLens album reference cleanup
+
+    /// 啟動時把已歸成員、且已在成員系統相簿的 App 資產，從最上層 ChekiLens 相簿移出參照。
+    /// 不刪除照片本身，也不改 App 內資料。
+    @MainActor
+    func detachAssignedAppAssetsFromTopLevelChekiLensAlbum(modelContext: ModelContext) async {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return }
+
+        let useGroupMemberAlbums = UserDefaults.standard.object(forKey: "createGroupMemberAlbumsInPhotos") as? Bool ?? true
+        guard useGroupMemberAlbums else { return }
+        guard let unassignedAlbum = findTopLevelUserAlbum(named: "ChekiLens") else { return }
+
+        let items = ((try? modelContext.fetch(FetchDescriptor<ChekiItem>())) ?? [])
+            .filter { !$0.isDeleted && $0.modelContext != nil }
+        let allMembers = (try? modelContext.fetch(FetchDescriptor<IdolMember>())) ?? []
+
+        var assignedAssetIdentifiers = Set<String>()
+        var memberAlbumAssetIdentifiers = Set<String>()
+
+        for item in items {
+            restoreLocalAssetIdentifiersIfNeeded(for: item)
+            let assignedMembers = item.assignedMembers(from: allMembers)
+            guard !assignedMembers.isEmpty else { continue }
+
+            var itemAssetIdentifiers: [String] = []
+            if let frontID = item.frontAssetIdentifier, !frontID.isEmpty {
+                itemAssetIdentifiers.append(frontID)
+                assignedAssetIdentifiers.insert(frontID)
+            }
+            if let backID = item.backAssetIdentifier, !backID.isEmpty {
+                itemAssetIdentifiers.append(backID)
+                assignedAssetIdentifiers.insert(backID)
+            }
+            guard !itemAssetIdentifiers.isEmpty else { continue }
+
+            for member in assignedMembers {
+                guard let memberAlbum = findExistingAlbum(
+                    albumName: member.albumTitle,
+                    inFolder: member.group?.name
+                ) else { continue }
+                memberAlbumAssetIdentifiers.formUnion(
+                    assetIdentifiers(in: memberAlbum, matching: itemAssetIdentifiers)
+                )
+            }
+        }
+
+        let unassignedAlbumIdentifiers = assetIdentifiers(in: unassignedAlbum, matching: nil)
+        let identifiersToDetach = PhotoLibrarySyncMatcher.appManagedAssetIdentifiersToDetachFromUnassignedAlbum(
+            unassignedAlbumAssetIdentifiers: unassignedAlbumIdentifiers,
+            appManagedAssignedAssetIdentifiers: assignedAssetIdentifiers,
+            assignedMemberAlbumAssetIdentifiers: memberAlbumAssetIdentifiers,
+            usesGroupMemberAlbums: useGroupMemberAlbums
+        )
+        await removeAssetReferences(identifiers: identifiersToDetach, from: unassignedAlbum)
+    }
+
+    /// 照片已加入成員系統相簿後，若同一張仍在最上層 ChekiLens 相簿，只移出該相簿參照。
+    private func detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+        identifier: String,
+        destinationAlbum: PHAssetCollection?
+    ) async {
+        guard !identifier.isEmpty, let destinationAlbum else { return }
+
+        let useGroupMemberAlbums = UserDefaults.standard.object(forKey: "createGroupMemberAlbumsInPhotos") as? Bool ?? true
+        guard let unassignedAlbum = findTopLevelUserAlbum(named: "ChekiLens") else { return }
+
+        let isDestinationUnassignedAlbum = destinationAlbum.localIdentifier == unassignedAlbum.localIdentifier
+        let isInUnassignedAlbum = album(unassignedAlbum, containsAssetIdentifier: identifier)
+        let isInDestinationAlbum = album(destinationAlbum, containsAssetIdentifier: identifier)
+        let shouldRemove = PhotoLibrarySyncMatcher.shouldRemoveReferenceFromUnassignedAlbum(
+            usesGroupMemberAlbums: useGroupMemberAlbums,
+            hasAssignedMember: !isDestinationUnassignedAlbum,
+            isAppManagedAsset: true,
+            isInUnassignedChekiLensAlbum: isInUnassignedAlbum,
+            isInAssignedMemberAlbum: isInDestinationAlbum && !isDestinationUnassignedAlbum
+        )
+        guard shouldRemove else { return }
+        await removeAssetReferences(identifiers: [identifier], from: unassignedAlbum)
+    }
+
+    private func findTopLevelUserAlbum(named albumName: String) -> PHAssetCollection? {
+        let collections = PHCollection.fetchTopLevelUserCollections(with: nil)
+        var foundAlbum: PHAssetCollection?
+        collections.enumerateObjects { collection, _, stop in
+            if let album = collection as? PHAssetCollection, album.localizedTitle == albumName {
+                foundAlbum = album
+                stop.pointee = true
+            }
+        }
+        return foundAlbum
+    }
+
+    private func findExistingAlbum(albumName: String, inFolder folderName: String?) -> PHAssetCollection? {
+        if let folderName {
+            guard let folder = findExistingFolder(named: folderName) else { return nil }
+            let query = PHCollectionList.fetchCollections(in: folder, options: nil)
+            var foundAlbum: PHAssetCollection?
+            query.enumerateObjects { collection, _, stop in
+                if let album = collection as? PHAssetCollection, album.localizedTitle == albumName {
+                    foundAlbum = album
+                    stop.pointee = true
+                }
+            }
+            return foundAlbum
+        }
+
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        var foundAlbum: PHAssetCollection?
+        collections.enumerateObjects { album, _, stop in
+            if album.localizedTitle == albumName {
+                foundAlbum = album
+                stop.pointee = true
+            }
+        }
+        return foundAlbum
+    }
+
+    private func findExistingFolder(named folderName: String) -> PHCollectionList? {
+        let folders = PHCollectionList.fetchCollectionLists(with: .folder, subtype: .any, options: nil)
+        var existingFolder: PHCollectionList?
+        folders.enumerateObjects { folder, _, stop in
+            if folder.localizedTitle == folderName {
+                existingFolder = folder
+                stop.pointee = true
+            }
+        }
+        return existingFolder
+    }
+
+    private func album(_ album: PHAssetCollection, containsAssetIdentifier identifier: String) -> Bool {
+        assetIdentifiers(in: album, matching: [identifier]).contains(identifier)
+    }
+
+    private func assetIdentifiers(in album: PHAssetCollection, matching identifiers: [String]?) -> Set<String> {
+        let options = PHFetchOptions()
+        if let identifiers {
+            guard !identifiers.isEmpty else { return [] }
+            options.predicate = NSPredicate(format: "localIdentifier IN %@", identifiers)
+        }
+        let result = PHAsset.fetchAssets(in: album, options: options)
+        var found = Set<String>()
+        result.enumerateObjects { asset, _, _ in
+            found.insert(asset.localIdentifier)
+        }
+        return found
+    }
+
+    private func removeAssetReferences(identifiers: [String], from album: PHAssetCollection) async {
+        let assets = identifiers.compactMap {
+            PHAsset.fetchAssets(withLocalIdentifiers: [$0], options: nil).firstObject
+        }
+        guard !assets.isEmpty else { return }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let albumChangeRequest = PHAssetCollectionChangeRequest(for: album)
+                albumChangeRequest?.removeAssets(assets as NSArray)
+            }
+            logger.info("已從最上層 ChekiLens 相簿移出 \(assets.count) 張已歸成員照片的參照")
+        } catch {
+            logger.error("從最上層 ChekiLens 相簿移出參照失敗：\(error.localizedDescription)")
         }
     }
 
@@ -463,6 +644,7 @@ final class PhotoLibraryManager {
         if reboundCount > 0 {
             try? modelContext.save()
         }
+        await detachAssignedAppAssetsFromTopLevelChekiLensAlbum(modelContext: modelContext)
         return reboundCount
     }
 
@@ -938,6 +1120,7 @@ final class PhotoLibraryManager {
         }
 
         try? modelContext.save()
+        await detachAssignedAppAssetsFromTopLevelChekiLensAlbum(modelContext: modelContext)
         return syncedCount
     }
 
@@ -993,6 +1176,10 @@ final class PhotoLibraryManager {
                 }
                 for entry in assetsToUpdate {
                     Self.recordAssetSyncedTimestamp(for: entry.asset.localIdentifier)
+                    await detachAppManagedAssetFromTopLevelChekiLensAlbumIfNeeded(
+                        identifier: entry.asset.localIdentifier,
+                        destinationAlbum: album
+                    )
                 }
                 item.isDateWrittenToAlbum = true
                 item.isSyncedToPhotoLibrary = true

@@ -169,6 +169,42 @@ nonisolated enum PhotoLibrarySyncMatcher {
         return candidate.pixelWidth == targetPixelHeight && candidate.pixelHeight == targetPixelWidth
     }
 
+    /// 已指派成員且已進入成員系統相簿後，是否應從最上層 ChekiLens 相簿移出參照。
+    /// 只移出 App 管理、且對得上項目的資產；使用者手動放進 ChekiLens、對不上項目的照片留下。
+    static func shouldRemoveReferenceFromUnassignedAlbum(
+        usesGroupMemberAlbums: Bool,
+        hasAssignedMember: Bool,
+        isAppManagedAsset: Bool,
+        isInUnassignedChekiLensAlbum: Bool,
+        isInAssignedMemberAlbum: Bool
+    ) -> Bool {
+        usesGroupMemberAlbums
+            && hasAssignedMember
+            && isAppManagedAsset
+            && isInUnassignedChekiLensAlbum
+            && isInAssignedMemberAlbum
+    }
+
+    /// 從最上層 ChekiLens 相簿的資產裡，挑出應移出參照的 App 管理識別碼。
+    static func appManagedAssetIdentifiersToDetachFromUnassignedAlbum(
+        unassignedAlbumAssetIdentifiers: Set<String>,
+        appManagedAssignedAssetIdentifiers: Set<String>,
+        assignedMemberAlbumAssetIdentifiers: Set<String>,
+        usesGroupMemberAlbums: Bool = true
+    ) -> [String] {
+        unassignedAlbumAssetIdentifiers
+            .filter { identifier in
+                shouldRemoveReferenceFromUnassignedAlbum(
+                    usesGroupMemberAlbums: usesGroupMemberAlbums,
+                    hasAssignedMember: appManagedAssignedAssetIdentifiers.contains(identifier),
+                    isAppManagedAsset: appManagedAssignedAssetIdentifiers.contains(identifier),
+                    isInUnassignedChekiLensAlbum: true,
+                    isInAssignedMemberAlbum: assignedMemberAlbumAssetIdentifiers.contains(identifier)
+                )
+            }
+            .sorted()
+    }
+
     static func hammingDistance(_ lhs: UInt64, _ rhs: UInt64) -> Int {
         (lhs ^ rhs).nonzeroBitCount
     }
