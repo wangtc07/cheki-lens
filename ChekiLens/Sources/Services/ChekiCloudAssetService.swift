@@ -88,7 +88,12 @@ public final class DefaultPhotoAssetDataLoader: PhotoAssetDataLoaderProtocol {
     }
 
     public func saveImageToSystemPhotoLibrary(_ image: UIImage, creationDate: Date) async throws -> String {
-        try await PhotoLibraryManager.shared.saveImage(image, creationDate: creationDate)
+        try await PhotoLibraryManager.shared.saveImage(
+            image,
+            creationDate: creationDate,
+            existingAssetIdentifier: nil,
+            cloudIdentifier: nil
+        )
     }
 }
 
@@ -291,11 +296,16 @@ public final class ChekiCloudAssetService: @unchecked Sendable {
            let cloudImg = UIImage(data: cloudData) {
             try? await cacheManager.store(image: cloudImg, data: cloudData, forKey: key)
 
-            // 軌道 2B：若本機啟用「相簿同步」且該照片尚未於本機相簿建檔，下載後自動存入本機相簿
+            // 軌道 2B：若本機啟用「相簿同步」且該照片尚未於本機相簿建檔，下載後自動存入本機相簿。
+            // localIdentifier 是裝置本機 ID；CloudKit 同步過來的他機 ID 在本機抓不到，必須再確認資產真的存在。
             let autoSyncPhotos = userDefaults.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
-            let hasLocalAsset = (side == .front ? item.frontAssetIdentifier : item.backAssetIdentifier) != nil
+            let recordedID = (side == .front ? item.frontAssetIdentifier : item.backAssetIdentifier)
+            let hasLocalAsset: Bool = {
+                guard let recordedID, !recordedID.isEmpty else { return false }
+                return mapper.assetExists(forLocalIdentifier: recordedID)
+            }()
 
-            if autoSyncPhotos && !hasLocalAsset {
+            if autoSyncPhotos && !hasLocalAsset && (side == .front || side == .back) {
                 if let savedID = try? await photoLoader.saveImageToSystemPhotoLibrary(cloudImg, creationDate: item.capturedAt) {
                     if side == .front {
                         item.frontAssetIdentifier = savedID

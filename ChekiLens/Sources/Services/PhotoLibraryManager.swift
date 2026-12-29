@@ -154,7 +154,10 @@ final class PhotoLibraryManager {
         originalImageData: Data? = nil,
         existingAssetIdentifier: String? = nil,
         creationDate: Date,
-        to album: PHAssetCollection? = nil
+        to album: PHAssetCollection? = nil,
+        cloudIdentifier: String? = nil,
+        reuseExistingMatchIfMissing: Bool = false,
+        claimedAssetIdentifiers: Set<String> = []
     ) async throws -> String {
         guard await requestAuthorization() else {
             throw NSError(
@@ -165,11 +168,28 @@ final class PhotoLibraryManager {
         }
         
         let isPro = Self.isProLifetimeUnlocked
+        let trimmedExistingID = existingAssetIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingAsset: PHAsset? = {
+            guard let trimmedExistingID, !trimmedExistingID.isEmpty else { return nil }
+            return PHAsset.fetchAssets(withLocalIdentifiers: [trimmedExistingID], options: nil).firstObject
+        }()
+
+        // 本機 ID 失效時（常見於 CloudKit 同步到另一台裝置的 localIdentifier），先找回同一張既有資產
+        let resolvedExistingAsset: PHAsset? = {
+            if let existingAsset { return existingAsset }
+            let shouldSearch = reuseExistingMatchIfMissing || (trimmedExistingID?.isEmpty == false)
+            guard shouldSearch else { return nil }
+            return findExistingAsset(
+                matching: image,
+                creationDate: creationDate,
+                album: album,
+                cloudIdentifier: cloudIdentifier,
+                claimedAssetIdentifiers: claimedAssetIdentifiers
+            )
+        }()
         
         // 1. 若已有現存 PHAsset
-        if let existingId = existingAssetIdentifier,
-           !existingId.isEmpty,
-           let existingAsset = PHAsset.fetchAssets(withLocalIdentifiers: [existingId], options: nil).firstObject {
+        if let existingAsset = resolvedExistingAsset {
             if isPro {
                 // Pro 版：直接以 PHContentEditingOutput 非破壞性修改原圖為裁切後拍立得（不新增照片，且保留原始底圖可復原）
                 // 若因權限或系統取消原地修改，仍確保將該張照片歸入對應系統相簿與時間軸
@@ -252,14 +272,22 @@ final class PhotoLibraryManager {
         return createdId
     }
     
-    /// 相容舊版呼叫介面：轉發至 `updateOrSaveImage`
-    func saveImage(_ image: UIImage, creationDate: Date, to album: PHAssetCollection? = nil) async throws -> String {
+    /// 相容舊版呼叫介面：轉發至 `updateOrSaveImage`。同步下載寫入時會先尋找本機既有同一張，避免重複新建。
+    func saveImage(
+        _ image: UIImage,
+        creationDate: Date,
+        to album: PHAssetCollection? = nil,
+        existingAssetIdentifier: String? = nil,
+        cloudIdentifier: String? = nil
+    ) async throws -> String {
         try await updateOrSaveImage(
             image,
             originalImageData: nil,
-            existingAssetIdentifier: nil,
+            existingAssetIdentifier: existingAssetIdentifier,
             creationDate: creationDate,
-            to: album
+            to: album,
+            cloudIdentifier: cloudIdentifier,
+            reuseExistingMatchIfMissing: true
         )
     }
     
@@ -350,6 +378,384 @@ final class PhotoLibraryManager {
         }
     }
 
+    // MARK: - Cross-device asset rebinding (avoid duplicate writes after iCloud sync)
+
+    private enum PhotoAssetSide {
+        case front
+        case back
+    }
+
+    /// CloudKit 可能把另一台的 localIdentifier 寫進本機。啟動時只重綁、不新建照片。
+    @MainActor
+    @discardableResult
+    func rebindLocalPhotoAssetIdentifiers(modelContext: ModelContext) async -> Int {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return 0 }
+
+        let items = ((try? modelContext.fetch(FetchDescriptor<ChekiItem>())) ?? [])
+            .filter { !$0.isDeleted && $0.modelContext != nil }
+        guard !items.isEmpty else { return 0 }
+
+        let overwriteExif = UserDefaults.standard.object(forKey: "overwriteExifDateWithOCR") as? Bool ?? true
+        let useGroupMemberAlbums = UserDefaults.standard.object(forKey: "createGroupMemberAlbumsInPhotos") as? Bool ?? true
+        let timelineStrategy = UserDefaults.standard.string(forKey: "backsideTimelineStrategy") ?? "sameSecond"
+        let allMembers = (try? modelContext.fetch(FetchDescriptor<IdolMember>())) ?? []
+        var claimed = claimedLocalAssetIdentifiers(from: items, modelContext: modelContext)
+        var reboundCount = 0
+
+        for item in items {
+            restoreLocalAssetIdentifiersIfNeeded(for: item)
+
+            let assignedMembers = item.assignedMembers(from: allMembers)
+            let album: PHAssetCollection?
+            if useGroupMemberAlbums, let member = assignedMembers.first {
+                album = try? await getOrCreateAlbum(albumName: member.albumTitle, inFolder: member.group?.name)
+            } else {
+                album = try? await getOrCreateAlbum(albumName: "ChekiLens", inFolder: nil)
+            }
+
+            let frontDate = overwriteExif ? item.displayDate : item.capturedAt
+            let backDate = (timelineStrategy == "plusOneSecond") ? frontDate.addingTimeInterval(1.0) : frontDate
+
+            if rebindSideIfNeeded(
+                item: item,
+                side: .front,
+                imageData: item.frontImageData,
+                creationDate: frontDate,
+                album: album,
+                claimed: &claimed
+            ) {
+                reboundCount += 1
+            }
+            if let frontID = item.frontAssetIdentifier, !frontID.isEmpty,
+               let frontData = item.frontImageData, let frontUI = UIImage(data: frontData) {
+                await removeConfidentDuplicateExtras(
+                    keeperIdentifier: frontID,
+                    matching: frontUI,
+                    creationDate: frontDate,
+                    album: album,
+                    claimedAssetIdentifiers: claimed
+                )
+            }
+
+            if item.backImageData != nil {
+                _ = rebindSideIfNeeded(
+                    item: item,
+                    side: .back,
+                    imageData: item.backImageData,
+                    creationDate: backDate,
+                    album: album,
+                    claimed: &claimed
+                )
+                if let backID = item.backAssetIdentifier, !backID.isEmpty,
+                   let backData = item.backImageData, let backUI = UIImage(data: backData) {
+                    await removeConfidentDuplicateExtras(
+                        keeperIdentifier: backID,
+                        matching: backUI,
+                        creationDate: backDate,
+                        album: album,
+                        claimedAssetIdentifiers: claimed
+                    )
+                }
+            }
+        }
+
+        if reboundCount > 0 {
+            try? modelContext.save()
+        }
+        return reboundCount
+    }
+
+    private func restoreLocalAssetIdentifiersIfNeeded(for item: ChekiItem) {
+        if let cachedFront = PhotoAssetLocalIdentityStore.frontIdentifier(for: item.id),
+           PHAsset.fetchAssets(withLocalIdentifiers: [cachedFront], options: nil).firstObject != nil {
+            item.frontAssetIdentifier = cachedFront
+        }
+        if let cachedBack = PhotoAssetLocalIdentityStore.backIdentifier(for: item.id),
+           PHAsset.fetchAssets(withLocalIdentifiers: [cachedBack], options: nil).firstObject != nil {
+            item.backAssetIdentifier = cachedBack
+        }
+    }
+
+    @discardableResult
+    private func rebindSideIfNeeded(
+        item: ChekiItem,
+        side: PhotoAssetSide,
+        imageData: Data?,
+        creationDate: Date,
+        album: PHAssetCollection?,
+        claimed: inout Set<String>
+    ) -> Bool {
+        let currentID = (side == .front) ? item.frontAssetIdentifier : item.backAssetIdentifier
+        if let currentID, !currentID.isEmpty,
+           PHAsset.fetchAssets(withLocalIdentifiers: [currentID], options: nil).firstObject != nil {
+            persistResolvedAssetIdentity(for: item, side: side, localIdentifier: currentID)
+            claimed.insert(currentID)
+            return false
+        }
+
+        guard let imageData, let image = UIImage(data: imageData) else { return false }
+
+        var claimedForSearch = claimed
+        if let currentID, !currentID.isEmpty {
+            claimedForSearch.remove(currentID)
+        }
+
+        let cloudID = (side == .front) ? item.cloudIdentifier : item.backCloudIdentifier
+        guard let found = findExistingAsset(
+            matching: image,
+            creationDate: creationDate,
+            album: album,
+            cloudIdentifier: cloudID,
+            claimedAssetIdentifiers: claimedForSearch
+        ) else {
+            return false
+        }
+
+        if side == .front {
+            item.frontAssetIdentifier = found.localIdentifier
+        } else {
+            item.backAssetIdentifier = found.localIdentifier
+        }
+        persistResolvedAssetIdentity(for: item, side: side, localIdentifier: found.localIdentifier)
+        claimed.insert(found.localIdentifier)
+        return true
+    }
+
+    private func persistResolvedAssetIdentity(for item: ChekiItem, side: PhotoAssetSide, localIdentifier: String) {
+        guard !localIdentifier.isEmpty else { return }
+        if side == .front {
+            PhotoAssetLocalIdentityStore.setFrontIdentifier(localIdentifier, for: item.id)
+            if item.cloudIdentifier == nil || item.cloudIdentifier?.isEmpty == true {
+                item.cloudIdentifier = PhotoCloudIdentifierMapper.shared.cloudIdentifier(forLocalIdentifier: localIdentifier)
+            }
+        } else {
+            PhotoAssetLocalIdentityStore.setBackIdentifier(localIdentifier, for: item.id)
+            if item.backCloudIdentifier == nil || item.backCloudIdentifier?.isEmpty == true {
+                item.backCloudIdentifier = PhotoCloudIdentifierMapper.shared.cloudIdentifier(forLocalIdentifier: localIdentifier)
+            }
+        }
+    }
+
+    @MainActor
+    private func claimedLocalAssetIdentifiers(from items: [ChekiItem], modelContext: ModelContext) -> Set<String> {
+        let allItems = ((try? modelContext.fetch(FetchDescriptor<ChekiItem>())) ?? items)
+            .filter { !$0.isDeleted && $0.modelContext != nil }
+        var claimed = Set<String>()
+        for existing in allItems {
+            restoreLocalAssetIdentifiersIfNeeded(for: existing)
+            if let front = existing.frontAssetIdentifier, !front.isEmpty,
+               PHAsset.fetchAssets(withLocalIdentifiers: [front], options: nil).firstObject != nil {
+                claimed.insert(front)
+            }
+            if let back = existing.backAssetIdentifier, !back.isEmpty,
+               PHAsset.fetchAssets(withLocalIdentifiers: [back], options: nil).firstObject != nil {
+                claimed.insert(back)
+            }
+        }
+        return claimed
+    }
+
+    /// 在本機系統相簿尋找與即將寫入影像相同的既有資產。找不到才允許呼叫端新建。
+    private func findExistingAsset(
+        matching image: UIImage,
+        creationDate: Date,
+        album: PHAssetCollection?,
+        cloudIdentifier: String?,
+        claimedAssetIdentifiers: Set<String>
+    ) -> PHAsset? {
+        let targetHash = PhotoLibrarySyncMatcher.averageHash(of: image)
+        let targetWidth = image.cgImage?.width ?? Int((image.size.width * image.scale).rounded())
+        let targetHeight = image.cgImage?.height ?? Int((image.size.height * image.scale).rounded())
+
+        var cloudMappedID: String?
+        var cloudMappedExists = false
+        if let cloudIdentifier, !cloudIdentifier.isEmpty,
+           let mapped = PhotoCloudIdentifierMapper.shared.localIdentifier(forCloudIdentifier: cloudIdentifier),
+           PHAsset.fetchAssets(withLocalIdentifiers: [mapped], options: nil).firstObject != nil {
+            cloudMappedID = mapped
+            cloudMappedExists = true
+        }
+
+        let albumAssets = fetchImageAssets(around: creationDate, in: album)
+        let albumIDs = Set(albumAssets.map(\.localIdentifier))
+        var libraryAssets = fetchImageAssets(around: creationDate, in: nil)
+        // 合併相簿與時間窗內的圖庫資產，hash 在比對時再算
+        var seen = Set<String>()
+        var merged: [PHAsset] = []
+        for asset in albumAssets + libraryAssets {
+            if seen.insert(asset.localIdentifier).inserted {
+                merged.append(asset)
+            }
+        }
+        libraryAssets = merged
+
+        let candidates: [PhotoLibrarySyncMatcher.Candidate] = libraryAssets.map { asset in
+            PhotoLibrarySyncMatcher.Candidate(
+                localIdentifier: asset.localIdentifier,
+                creationDate: asset.creationDate,
+                pixelWidth: asset.pixelWidth,
+                pixelHeight: asset.pixelHeight,
+                visualHash: nil,
+                isInTargetAlbum: albumIDs.contains(asset.localIdentifier)
+            )
+        }
+
+        // 先用無 hash 規則試一次（本機 ID / cloud ID / 相簿內唯一候選）
+        switch PhotoLibrarySyncMatcher.resolve(
+            localIdentifier: nil,
+            localIdentifierExists: false,
+            cloudMappedLocalIdentifier: cloudMappedID,
+            cloudMappedExists: cloudMappedExists,
+            candidates: candidates,
+            claimedIdentifiers: claimedAssetIdentifiers,
+            targetDate: creationDate,
+            targetPixelWidth: targetWidth,
+            targetPixelHeight: targetHeight,
+            targetVisualHash: nil,
+            allowCreate: false
+        ) {
+        case .reuse(let identifier):
+            return PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+        case .create, .unresolved:
+            break
+        }
+
+        guard let targetHash else { return nil }
+
+        let hashedCandidates: [PhotoLibrarySyncMatcher.Candidate] = libraryAssets.map { asset in
+            PhotoLibrarySyncMatcher.Candidate(
+                localIdentifier: asset.localIdentifier,
+                creationDate: asset.creationDate,
+                pixelWidth: asset.pixelWidth,
+                pixelHeight: asset.pixelHeight,
+                visualHash: syncAverageHash(for: asset),
+                isInTargetAlbum: albumIDs.contains(asset.localIdentifier)
+            )
+        }
+
+        switch PhotoLibrarySyncMatcher.resolve(
+            localIdentifier: nil,
+            localIdentifierExists: false,
+            cloudMappedLocalIdentifier: cloudMappedID,
+            cloudMappedExists: cloudMappedExists,
+            candidates: hashedCandidates,
+            claimedIdentifiers: claimedAssetIdentifiers,
+            targetDate: creationDate,
+            targetPixelWidth: targetWidth,
+            targetPixelHeight: targetHeight,
+            targetVisualHash: targetHash,
+            allowCreate: false
+        ) {
+        case .reuse(let identifier):
+            return PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+        case .create, .unresolved:
+            return nil
+        }
+    }
+
+    private func fetchImageAssets(around date: Date, in album: PHAssetCollection?) -> [PHAsset] {
+        let opts = PHFetchOptions()
+        let minDate = date.addingTimeInterval(-PhotoLibrarySyncMatcher.dateTolerance)
+        let maxDate = date.addingTimeInterval(PhotoLibrarySyncMatcher.dateTolerance)
+        opts.predicate = NSPredicate(
+            format: "creationDate >= %@ AND creationDate <= %@",
+            minDate as NSDate,
+            maxDate as NSDate
+        )
+        let result: PHFetchResult<PHAsset>
+        if let album {
+            result = PHAsset.fetchAssets(in: album, options: opts)
+        } else {
+            result = PHAsset.fetchAssets(with: .image, options: opts)
+        }
+        var assets: [PHAsset] = []
+        result.enumerateObjects { asset, _, _ in
+            assets.append(asset)
+        }
+        return assets
+    }
+
+    /// 同步比對用的縮圖 hash。失敗時回傳 nil，呼叫端就不會拿這張當把握的同一張。
+    private func syncAverageHash(for asset: PHAsset) -> UInt64? {
+        let options = PHImageRequestOptions()
+        options.version = .current
+        options.deliveryMode = .fastFormat
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = false
+        options.isSynchronous = true
+
+        var hash: UInt64?
+        PHImageManager.default().requestImage(
+            for: asset,
+            targetSize: CGSize(width: 32, height: 32),
+            contentMode: .aspectFill,
+            options: options
+        ) { image, _ in
+            if let image {
+                hash = PhotoLibrarySyncMatcher.averageHash(of: image)
+            }
+        }
+        return hash
+    }
+
+    /// 僅在同一 App 相簿、時間／尺寸／畫面都對得上時，把多餘副本移出該相簿。不刪圖庫裡的照片。
+    private func removeConfidentDuplicateExtras(
+        keeperIdentifier: String,
+        matching image: UIImage,
+        creationDate: Date,
+        album: PHAssetCollection?,
+        claimedAssetIdentifiers: Set<String>
+    ) async {
+        guard let album,
+              let keeperAsset = PHAsset.fetchAssets(withLocalIdentifiers: [keeperIdentifier], options: nil).firstObject else {
+            return
+        }
+
+        let albumAssets = fetchImageAssets(around: creationDate, in: album)
+        let keeper = PhotoLibrarySyncMatcher.Candidate(
+            localIdentifier: keeperAsset.localIdentifier,
+            creationDate: keeperAsset.creationDate ?? creationDate,
+            pixelWidth: keeperAsset.pixelWidth,
+            pixelHeight: keeperAsset.pixelHeight,
+            visualHash: syncAverageHash(for: keeperAsset) ?? PhotoLibrarySyncMatcher.averageHash(of: image),
+            isInTargetAlbum: true
+        )
+        let candidates = albumAssets.map { asset in
+            PhotoLibrarySyncMatcher.Candidate(
+                localIdentifier: asset.localIdentifier,
+                creationDate: asset.creationDate,
+                pixelWidth: asset.pixelWidth,
+                pixelHeight: asset.pixelHeight,
+                visualHash: syncAverageHash(for: asset),
+                isInTargetAlbum: true
+            )
+        }
+        var claimed = claimedAssetIdentifiers
+        claimed.remove(keeperIdentifier)
+        let extras = PhotoLibrarySyncMatcher.duplicateExtraIdentifiers(
+            keeper: keeper,
+            candidates: candidates,
+            claimedIdentifiers: claimed
+        )
+        guard !extras.isEmpty else { return }
+
+        let extraAssets = extras.compactMap {
+            PHAsset.fetchAssets(withLocalIdentifiers: [$0], options: nil).firstObject
+        }
+        guard !extraAssets.isEmpty else { return }
+
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let albumChangeRequest = PHAssetCollectionChangeRequest(for: album)
+                albumChangeRequest?.removeAssets(extraAssets as NSArray)
+            }
+            logger.info("已從系統相簿相冊移出 \(extraAssets.count) 張 App 重複寫入的副本")
+        } catch {
+            logger.error("移出重複相簿副本失敗：\(error.localizedDescription)")
+        }
+    }
+
     /// 批次將指定拍立得項目 (`ChekiItem`) 同步並歸入其目前所在的系統相簿 (`ChekiLens › 團體 › 成員` 或 `ChekiLens`)
     /// - 支援「先從相簿追加匯入、事後再打開相簿同步」以及「變更所屬相冊後即時更新系統相簿」
     @MainActor
@@ -369,7 +775,11 @@ final class PhotoLibraryManager {
         let allMembers = (try? modelContext.fetch(FetchDescriptor<IdolMember>())) ?? []
         var syncedCount = 0
 
+        var claimedAssetIdentifiers = claimedLocalAssetIdentifiers(from: items, modelContext: modelContext)
+
         for item in items {
+            restoreLocalAssetIdentifiersIfNeeded(for: item)
+
             let assignedMembers = item.assignedMembers(from: allMembers)
             let targetAlbumSpecs: [(albumName: String, folderName: String?)] = {
                 guard useGroupMemberAlbums, !assignedMembers.isEmpty else {
@@ -389,6 +799,13 @@ final class PhotoLibraryManager {
                 : nil
 
             var didSyncItem = false
+            var claimedForThisWrite = claimedAssetIdentifiers
+            if let currentFront = item.frontAssetIdentifier, !currentFront.isEmpty {
+                claimedForThisWrite.remove(currentFront)
+            }
+            if let currentBack = item.backAssetIdentifier, !currentBack.isEmpty {
+                claimedForThisWrite.remove(currentBack)
+            }
 
             // 1. 正面同步（先寫入主相簿，若有多位成員再將同一 PHAsset 加入其餘成員相簿）
             if onlyAlbumAndDateIfAlreadySynced,
@@ -401,7 +818,18 @@ final class PhotoLibraryManager {
                     creationDate: frontSyncDate,
                     to: primaryAlbum
                 )
+                persistResolvedAssetIdentity(for: item, side: .front, localIdentifier: existingFrontID)
+                claimedAssetIdentifiers.insert(existingFrontID)
                 didSyncItem = true
+                if let frontData = item.frontImageData, let frontUI = UIImage(data: frontData) {
+                    await removeConfidentDuplicateExtras(
+                        keeperIdentifier: existingFrontID,
+                        matching: frontUI,
+                        creationDate: frontSyncDate,
+                        album: primaryAlbum,
+                        claimedAssetIdentifiers: claimedAssetIdentifiers
+                    )
+                }
             } else if let frontData = item.frontImageData,
                       let frontUI = UIImage(data: frontData) {
                 if let updatedFrontID = try? await updateOrSaveImage(
@@ -409,10 +837,22 @@ final class PhotoLibraryManager {
                     originalImageData: item.originalFrontImageData,
                     existingAssetIdentifier: item.frontAssetIdentifier,
                     creationDate: frontSyncDate,
-                    to: primaryAlbum
+                    to: primaryAlbum,
+                    cloudIdentifier: item.cloudIdentifier,
+                    reuseExistingMatchIfMissing: true,
+                    claimedAssetIdentifiers: claimedForThisWrite
                 ) {
                     item.frontAssetIdentifier = updatedFrontID
+                    persistResolvedAssetIdentity(for: item, side: .front, localIdentifier: updatedFrontID)
+                    claimedAssetIdentifiers.insert(updatedFrontID)
                     didSyncItem = true
+                    await removeConfidentDuplicateExtras(
+                        keeperIdentifier: updatedFrontID,
+                        matching: frontUI,
+                        creationDate: frontSyncDate,
+                        album: primaryAlbum,
+                        claimedAssetIdentifiers: claimedAssetIdentifiers
+                    )
                 }
             }
 
@@ -427,16 +867,43 @@ final class PhotoLibraryManager {
                     creationDate: backSyncDate,
                     to: primaryAlbum
                 )
+                persistResolvedAssetIdentity(for: item, side: .back, localIdentifier: existingBackID)
+                claimedAssetIdentifiers.insert(existingBackID)
+                if let backData = item.backImageData, let backUI = UIImage(data: backData) {
+                    await removeConfidentDuplicateExtras(
+                        keeperIdentifier: existingBackID,
+                        matching: backUI,
+                        creationDate: backSyncDate,
+                        album: primaryAlbum,
+                        claimedAssetIdentifiers: claimedAssetIdentifiers
+                    )
+                }
             } else if let backData = item.backImageData,
                       let backUI = UIImage(data: backData) {
+                var claimedForBack = claimedAssetIdentifiers
+                if let currentBack = item.backAssetIdentifier, !currentBack.isEmpty {
+                    claimedForBack.remove(currentBack)
+                }
                 if let updatedBackID = try? await updateOrSaveImage(
                     backUI,
                     originalImageData: item.originalBackImageData,
                     existingAssetIdentifier: item.backAssetIdentifier,
                     creationDate: backSyncDate,
-                    to: primaryAlbum
+                    to: primaryAlbum,
+                    cloudIdentifier: item.backCloudIdentifier,
+                    reuseExistingMatchIfMissing: true,
+                    claimedAssetIdentifiers: claimedForBack
                 ) {
                     item.backAssetIdentifier = updatedBackID
+                    persistResolvedAssetIdentity(for: item, side: .back, localIdentifier: updatedBackID)
+                    claimedAssetIdentifiers.insert(updatedBackID)
+                    await removeConfidentDuplicateExtras(
+                        keeperIdentifier: updatedBackID,
+                        matching: backUI,
+                        creationDate: backSyncDate,
+                        album: primaryAlbum,
+                        claimedAssetIdentifiers: claimedAssetIdentifiers
+                    )
                 }
             }
 

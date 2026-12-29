@@ -202,6 +202,44 @@ final class ChekiCloudAssetServiceTests: XCTestCase {
         XCTAssertEqual(resolved?.source, .fallbackThumbnail)
     }
 
+    func test_resolveImage_track2B_existingLocalAsset_doesNotCreateAgain() async throws {
+        let testImage = makeTestImage()
+        let jpegData = testImage.jpegData(compressionQuality: 0.85)!
+        let localID = "already-on-this-device"
+
+        mockMapper.register(localIdentifier: localID, cloudIdentifier: "cloud-unused")
+
+        let item = ChekiItem()
+        item.frontAssetIdentifier = localID
+        modelContext.insert(item)
+
+        mockCloudFetcher.remoteAssets["\(item.id.uuidString)_frontImageData"] = jpegData
+        testUserDefaults.set(true, forKey: "autoSyncToPhotosLibrary")
+
+        let resolved = try await sut.resolveImage(for: item, side: .front)
+        XCTAssertNotNil(resolved)
+        XCTAssertEqual(resolved?.source, .cloudKitAsset)
+        XCTAssertEqual(mockPhotoLoader.savedImages.count, 0, "本機已有對應資產時，遠端下載不得再寫入系統相簿")
+        XCTAssertEqual(item.frontAssetIdentifier, localID)
+    }
+
+    func test_resolveImage_track2B_foreignLocalIdentifier_exportsOnceWhenAssetMissing() async throws {
+        let testImage = makeTestImage()
+        let jpegData = testImage.jpegData(compressionQuality: 0.85)!
+
+        let item = ChekiItem()
+        item.frontAssetIdentifier = "identifier-from-other-device"
+        modelContext.insert(item)
+
+        mockCloudFetcher.remoteAssets["\(item.id.uuidString)_frontImageData"] = jpegData
+        testUserDefaults.set(true, forKey: "autoSyncToPhotosLibrary")
+
+        let resolved = try await sut.resolveImage(for: item, side: .front)
+        XCTAssertNotNil(resolved)
+        XCTAssertEqual(mockPhotoLoader.savedImages.count, 1, "他機 local ID 在本機不存在時，遠端新項目才寫入一次")
+        XCTAssertEqual(item.frontAssetIdentifier, "generated-local-id-123")
+    }
+
     func test_resolveImage_track2B_defaultsPhotoSyncToEnabledWhenUnset() async throws {
         let testImage = makeTestImage()
         let jpegData = testImage.jpegData(compressionQuality: 0.85)!

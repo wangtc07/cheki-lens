@@ -88,6 +88,7 @@ struct ContentView: View {
         .applyAppAppearanceAndLocale()
         .task {
             guard hasCompletedOnboarding else { return }
+            _ = await PhotoLibraryManager.shared.rebindLocalPhotoAssetIdentifiers(modelContext: modelContext)
             _ = await PhotoLibraryManager.shared.syncAllExternalEditsFromSystemPhotoLibrary(modelContext: modelContext)
             _ = try? await ChekiTrashManager.shared.purgeExpiredItems(in: modelContext)
             ChekiMirrorDeletionManager.shared.startListeningForRemoteChanges(modelContext: modelContext)
@@ -97,6 +98,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active, hasCompletedOnboarding else { return }
             Task {
+                _ = await PhotoLibraryManager.shared.rebindLocalPhotoAssetIdentifiers(modelContext: modelContext)
                 _ = await PhotoLibraryManager.shared.syncAllExternalEditsFromSystemPhotoLibrary(modelContext: modelContext)
                 _ = try? await ChekiTrashManager.shared.purgeExpiredItems(in: modelContext)
                 let autoSync = UserDefaults.standard.object(forKey: "autoSyncToPhotosLibrary") as? Bool ?? true
